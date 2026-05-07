@@ -56,8 +56,10 @@
          asking them to approve it at runtime.
          Docs: https://developer.android.com/reference/android/Manifest.permission#ACCESS_FINE_LOCATION -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" /> // Declare telephony is optional for WiFi-only tablets
 
     <!-- Explicitly remove REQUEST_INSTALL_PACKAGES that permission_handler
      adds internally — we don't need it and Google flags it for review.

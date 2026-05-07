@@ -32,6 +32,7 @@ import 'package:network_info_plus/network_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
+import 'package:telephony_info_plus/telephony_info_plus.dart';
 
 // ============================================================
 // main() — Every Dart program starts here, no exceptions.

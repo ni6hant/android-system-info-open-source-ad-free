@@ -493,6 +493,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.4.1"
+  telephony_info_plus:
+    dependency: "direct main"
+    description:
+      name: telephony_info_plus
+      sha256: eff98b8e23a11ea9e188e669aee6096e8a08dfb0a35e08a0f0ee44f79f94bfd4
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.0.2"
   term_glyph:
     dependency: transitive
     description:
