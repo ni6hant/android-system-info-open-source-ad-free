@@ -66,17 +66,18 @@ class MainActivity : Activity() {
         addNetworkSection(container)
         addCpuSection(container)
 
-        // Android gates Wi-Fi SSID/BSSID behind location permission.
-        // The Network section already shows the denied state; if the user
-        // grants it, onRequestPermissionsResult refreshes those fields.
-        if (!locationGranted()) {
-            requestPermissions(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                ),
-                REQUEST_LOCATION
+        // Android gates Wi-Fi SSID/BSSID behind location permission (or,
+        // on Android 13+, NEARBY_WIFI_DEVICES). The Network section already
+        // shows the denied state; on grant, the callback refreshes it.
+        if (!wifiAccessGranted()) {
+            val permissions = mutableListOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
             )
+            if (Build.VERSION.SDK_INT >= 33) {
+                permissions += Manifest.permission.NEARBY_WIFI_DEVICES
+            }
+            requestPermissions(permissions.toTypedArray(), REQUEST_LOCATION)
         }
     }
 
@@ -289,7 +290,7 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION") // WifiManager connection/DHCP accessors (no lighter public API)
     private fun refreshWifiFields() {
-        if (!locationGranted()) {
+        if (!wifiAccessGranted()) {
             setAllWifiFields("Location permission denied")
             return
         }
@@ -332,8 +333,18 @@ class MainActivity : Activity() {
         return "Unavailable"
     }
 
-    private fun locationGranted(): Boolean =
-        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    /**
+     * Wi-Fi details are readable with fine location (all versions) or, on
+     * Android 13+, with NEARBY_WIFI_DEVICES instead. Either grant suffices;
+     * the denied message stays the same for simplicity.
+     */
+    private fun wifiAccessGranted(): Boolean {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            return true
+        }
+        return Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+    }
 
     // ------------------------------------------------------------------
     // CPU — read straight from the Linux kernel (/proc, /sys).

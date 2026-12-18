@@ -55,9 +55,10 @@ No XML layouts, no custom styles/drawables beyond launcher mipmaps.
 ## 4. Location permission flow (Network section)
 
 1. `onCreate` → `addNetworkSection()` → `refreshWifiFields()`.
-2. Not granted → all seven Wi-Fi rows read `Location permission denied`;
-   `onCreate` then requests `ACCESS_FINE_LOCATION` + `ACCESS_COARSE_LOCATION`
-   (request code 1).
+2. Neither grant → all seven Wi-Fi rows read `Location permission denied`;
+   `onCreate` then requests `ACCESS_FINE_LOCATION` + `ACCESS_COARSE_LOCATION`,
+   plus `NEARBY_WIFI_DEVICES` on API 33+ (request code 1). "Granted" means
+   fine location **or** (API 33+) nearby-Wi-Fi — see `wifiAccessGranted()`.
 3. `onRequestPermissionsResult(1)` → `refreshWifiFields()` again:
    - still denied → rows stay `Location permission denied`;
    - granted but `WifiManager.connectionInfo` is null, SSID empty, or
@@ -175,6 +176,7 @@ App code makes **no network requests** and collects/transmits nothing.
 |---|---|---|
 | `ACCESS_FINE_LOCATION` | Dangerous (runtime) | Android requires it to reveal Wi-Fi SSID/BSSID; requested in `onCreate` when ungranted (§4) |
 | `ACCESS_COARSE_LOCATION` | Dangerous (runtime) | Requested alongside fine location |
+| `NEARBY_WIFI_DEVICES` | Dangerous (runtime, API 33+) | Android 13+ alternative path to Wi-Fi SSID/details; declared with `neverForLocation` flag. Either this or fine location unlocks the Wi-Fi rows |
 | `ACCESS_NETWORK_STATE` | Normal | Read active-network transports |
 | `ACCESS_WIFI_STATE` | Normal | Read Wi-Fi connection/DHCP info |
 | `INTERNET` | Normal | Retained release-build safeguard for local interface enumeration; never used for internet access |

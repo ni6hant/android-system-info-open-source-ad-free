@@ -53,8 +53,9 @@ security patch date, …) simply and offline. Full story in [README.md](README.m
    libraries (AppCompat, Compose, plugins…) without a strong reason — APK
    size and bare-bones simplicity are the point of the native rewrite.
 3. **Show the raw reported values**, one screen, no accounts, no settings.
-4. **Minimal, justified permissions.** The app asks for exactly one runtime
-   permission: location, because Android gates Wi-Fi SSID/BSSID behind it.
+4. **Minimal, justified permissions.** Runtime permissions exist only so
+   Android reveals Wi-Fi SSID/BSSID: location, plus `NEARBY_WIFI_DEVICES`
+   on Android 13+ as the alternative path.
    Any new permission needs a reason, a manifest entry, graceful denial
    handling, and a README note.
 5. **Explanations were deliberately dropped in the native rewrite** (they
@@ -141,15 +142,19 @@ when the location-permission result arrives.
    code. Adding a dependency is a major update (docs + size justification).
 5. **Permissions** (`AndroidManifest.xml`): `ACCESS_FINE_LOCATION` +
    `ACCESS_COARSE_LOCATION` (**dangerous**, runtime-requested — Android
-   requires location for Wi-Fi SSID/BSSID); `ACCESS_NETWORK_STATE`,
+   requires location for Wi-Fi SSID/BSSID); `NEARBY_WIFI_DEVICES`
+   (**dangerous**, runtime-requested on API 33+ only, `neverForLocation`
+   flag — the Android 13+ alternative path); `ACCESS_NETWORK_STATE`,
    `ACCESS_WIFI_STATE` (normal, auto-granted — connection type / Wi-Fi
    details); `INTERNET` (normal; retained release-build safeguard for local
    interface enumeration, **not** used for internet access). Removed vs the
    Flutter era: `CHANGE_NETWORK_STATE` (was a `connectivity_plus` internal),
    `READ_PHONE_STATE` (was declared but never used), the telephony hardware
    feature, and the Flutter engine's `PROCESS_TEXT` queries block.
-6. **Location flow:** if fine location is not granted, `onCreate` requests
-   fine+coarse; Wi-Fi rows show `Location permission denied` until then;
+6. **Location flow:** if neither fine location (any version) nor
+   `NEARBY_WIFI_DEVICES` (API 33+) is granted, `onCreate` requests
+   fine+coarse (+ nearby on API 33+); Wi-Fi rows show
+   `Location permission denied` until then;
    `onRequestPermissionsResult` calls `refreshWifiFields()`, which fills real
    values on grant (or `Location permission denied` on denial, or
    `Unavailable` when granted but SSID is unknown / not on Wi-Fi). There is
@@ -192,7 +197,8 @@ update ARCHITECTURE.md's permission table. Remember §1: docs in same change.
 1. **Network values are device/Android-dependent.** `WifiManager.connectionInfo`
    and `dhcpInfo` are deprecated (API 31+) and increasingly redacted:
    SSID/BSSID/IP can come back as `<unknown ssid>`, `02:00:00:…`, or zeros
-   despite the location grant, depending on Android version/OEM. The app
+   despite a grant (fine location, or `NEARBY_WIFI_DEVICES` on Android 13+),
+   depending on Android version/OEM. The app
    maps those to `Unavailable`. The old Flutter app had a "network info
    missing on Play Store builds" bug with a temporary debug-error card; that
    code path and card were **removed with the rewrite**. **Do not declare the
@@ -280,3 +286,7 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   only — still zero runtime dependencies, APK unchanged in kind). Follow-up
   fix in the same series: `getMemoryInfo` compile fix + `compilerOptions`
   DSL. Measured debug APK after the rewrite: ~0.99 MB.
+- **2026-12-19 — Android 13+ Wi-Fi permission path.** Also request
+  `NEARBY_WIFI_DEVICES` (`neverForLocation`) on API 33+ alongside location;
+  either grant now unlocks the Wi-Fi detail rows (`wifiAccessGranted()`).
+  Denied messaging unchanged.

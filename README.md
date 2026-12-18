@@ -64,6 +64,9 @@ asks for a small, specific set:
   reveal the name (SSID) and hardware address (BSSID) of the Wi-Fi network
   you're connected to. Decline it and the Wi-Fi rows simply say
   *Location permission denied*; grant it and they fill in immediately.
+  On Android 13+, the system may instead ask for the *Nearby Wi-Fi devices*
+  permission — flagged so the system knows it is never used to derive your
+  location. Either grant unlocks the same Wi-Fi rows.
 - **Network state / Wi-Fi state** — normal (auto-granted) permissions needed
   to read connection type and Wi-Fi details.
 - **Internet** — declared so Android lets the app enumerate your local
