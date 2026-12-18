@@ -1,0 +1,230 @@
+# Architecture — System Info (native Android)
+
+> Technical reference for **System Info**, an open-source, ad-free, offline
+> **native Android** app (Kotlin, framework Views, zero dependencies) that
+> shows the true hardware/OS specs of the device it runs on.
+> Agent operating rules, known traps, and the mandatory docs-update rule
+> live in [../AGENTS.md](../AGENTS.md); the product story is in
+> [../README.md](../README.md). The Flutter implementation was removed on
+> 2026-12-19 (see AGENTS.md §12); §9 summarizes the migration deltas.
+
+## 1. Runtime shape
+
+One Activity, one scrollable column, launch-time snapshot data.
+
+```
+MainActivity : Activity   (manifest theme @android:style/Theme.Material, label "System Info")
+└── ScrollView
+    └── LinearLayout (vertical, 16dp padding)       built in onCreate()
+        ├── TextView "Device"  + 32 field rows
+        ├── TextView "Display" + 8 field rows       (top-level since the rewrite)
+        ├── TextView "Battery" + 2 field rows
+        ├── TextView "Network" + 8 field rows       (7 Wi-Fi rows refreshable, §4)
+        └── TextView "CPU"     + 7 field rows
+```
+
+`onCreate` builds the UI, populates all sections synchronously from
+framework APIs, then — if fine location is not granted — fires the runtime
+permission request. `onRequestPermissionsResult` re-runs the Wi-Fi field
+population in place. No other lifecycle work; display values naturally
+follow configuration changes (rotation, font scale) on recreation.
+
+## 2. UI construction helpers
+
+| Helper | Behavior |
+|---|---|
+| `addSection(container, title)` | Header `TextView`: bold 18sp, green (`#81C784`), padding 24dp top / 8dp bottom. |
+| `addField(container, label, value)` | Row `TextView`: `"Label: value"`, 14sp, wraps, selectable (long-press copy), 6dp bottom padding. |
+| `addWifiField(container, key, label)` | Row registered in `wifiFields[key] = label to view` for permission refresh. |
+| `setWifiField(key, value)` | Rewrites one registered row as `Label: value`. |
+| `setAllWifiFields(value)` | Rewrites all seven Wi-Fi rows (denied/unavailable states). |
+| `dp(Int)` | dp → px via `displayMetrics.density`. |
+
+No XML layouts, no custom styles/drawables beyond launcher mipmaps.
+
+## 3. Formatting helpers
+
+| Helper | Semantics |
+|---|---|
+| `formatBytes(Long)` | ≤0 → `0 B`; else repeatedly ÷1024 → one-decimal `B/KB/MB/GB/TB` via `Locale.US` (e.g. `120.0 GB`). Used for RAM (bytes from `MemoryInfo`) and disk (`StatFs`). |
+| `intToIp(Int)` | Dotted IPv4 from a WifiManager int (little-endian: low byte is first octet). |
+| `String?.orUnavailable()` | null/empty → `Unavailable`. Applied to `Build.*` strings, device name, SSID/BSSID. |
+| `Array<String>?.orUnavailableJoined()` | null/empty → `Unavailable`; else `joinToString(", ")`. Used for ABI lists. |
+| `dimenDp(name)` | Framework dimen by `getIdentifier(name,"dimen","android")` → `N dp` (px÷density, rounded); missing → `Unavailable`. |
+
+## 4. Location permission flow (Network section)
+
+1. `onCreate` → `addNetworkSection()` → `refreshWifiFields()`.
+2. Not granted → all seven Wi-Fi rows read `Location permission denied`;
+   `onCreate` then requests `ACCESS_FINE_LOCATION` + `ACCESS_COARSE_LOCATION`
+   (request code 1).
+3. `onRequestPermissionsResult(1)` → `refreshWifiFields()` again:
+   - still denied → rows stay `Location permission denied`;
+   - granted but `WifiManager.connectionInfo` is null, SSID empty, or
+     `<unknown ssid>` (not on Wi-Fi / redacted) → all rows `Unavailable`;
+   - granted with a real SSID → rows filled per §6.4.
+
+There is no re-ask button or Settings intent; relaunching re-requests while
+ungranted. Connection Type needs no permission and is always populated.
+
+## 5. Section field inventory (native sources)
+
+Labels match the Flutter app's 57 fields. Every value is a launch snapshot
+except Display (configuration-driven).
+
+### 5.1 Device — `Build.*` + framework services (32 fields)
+
+| Label | Source |
+|---|---|
+| Android Version | `Build.VERSION.RELEASE` |
+| API Level | `Build.VERSION.SDK_INT` |
+| BaseOS | `Build.VERSION.BASE_OS` if SDK ≥ 27 else `Unavailable` (usually empty → `Unavailable`) |
+| Board | `Build.BOARD` |
+| Bootloader | `Build.BOOTLOADER` |
+| Brand | `Build.BRAND` |
+| Code Name | `Build.VERSION.CODENAME` |
+| CPU Architecture | `Build.SUPPORTED_ABIS` joined |
+| Device | `Build.DEVICE` |
+| Display | `Build.DISPLAY` (build display id, not screen metrics) |
+| Fingerprint | `Build.FINGERPRINT` |
+| Hardware | `Build.HARDWARE` |
+| Host | `Build.HOST` |
+| ID | `Build.ID` |
+| Incremental | `Build.VERSION.INCREMENTAL` |
+| Is Low Ram Device | `ActivityManager.isLowRamDevice()` |
+| Is Physical Device? | Heuristic: false if fingerprint starts `generic`/contains `emulator`, or model contains `emulator`/`sdk`, or hardware contains `goldfish`/`ranchu`/`emulator`, or product contains `sdk`/`emulator`, or manufacturer is `unknown` |
+| Manufacturer | `Build.MANUFACTURER` |
+| Model | `Build.MODEL` |
+| Product | `Build.PRODUCT` |
+| Name | `Settings.Global.DEVICE_NAME` (user-set device name; changed from plugin source, §9) |
+| Supported 32 Bit Abis | `Build.SUPPORTED_32_BIT_ABIS` joined |
+| Supported 64 Bit Abis | `Build.SUPPORTED_64_BIT_ABIS` joined |
+| Preview SDK | `Build.VERSION.PREVIEW_SDK_INT` |
+| Available RAM Size | `ActivityManager.MemoryInfo.availMem` → `formatBytes` |
+| Physical RAM Size | `ActivityManager.MemoryInfo.totalMem` → `formatBytes` |
+| Security Patch | `Build.VERSION.SECURITY_PATCH` |
+| Free Disk Size | `StatFs(Environment.getDataDirectory()).availableBytes` → `formatBytes` |
+| Total Disk Size | `StatFs(...).totalBytes` → `formatBytes` |
+| System Features | `PackageManager.systemAvailableFeatures` names, sorted, joined with newlines (single multiline row) |
+| Tags | `Build.TAGS` |
+| Type | `Build.TYPE` |
+
+### 5.2 Display — `DisplayMetrics` + `Configuration` (8 fields, top-level section)
+
+| Label | Source |
+|---|---|
+| Logical Resolution | `widthPixels/density × heightPixels/density` (rounded) + `dp` |
+| Physical Resolution | `widthPixels × heightPixels` + `px` |
+| Pixel Ratio | `density` formatted `%.2f` + `x` (`Locale.US`) |
+| Density | Bucket by `densityDpi` (<140 ldpi, <200 mdpi, <280 hdpi, <400 xhdpi, <560 xxhdpi, else xxxhdpi) + ` (N dpi)` |
+| Status Bar Height | Framework dimen `status_bar_height` → dp (§3) |
+| Bottom Inset | Framework dimen `navigation_bar_height` → dp (§3) |
+| Orientation | `Configuration.orientation` → Portrait/Landscape/Undefined |
+| Text Scale Factor | `Configuration.fontScale` formatted `%.2f` |
+
+### 5.3 Battery — sticky intent snapshot (2 fields)
+
+`registerReceiver(null, ACTION_BATTERY_CHANGED)` read once in `onCreate`:
+
+| Label | Source |
+|---|---|
+| Level | `EXTRA_LEVEL × 100 / EXTRA_SCALE` + `%`; `Unknown` if intent/extras missing |
+| State | `EXTRA_STATUS` mapped via `BatteryManager.BATTERY_STATUS_*` → `charging`/`discharging`/`full`/`connectedNotCharging`/`unknown` |
+
+### 5.4 Network — `ConnectivityManager` + `WifiManager` + `NetworkInterface` (8 fields)
+
+| Label | Source / fallback |
+|---|---|
+| Connection Type | `activeNetwork` capabilities transports joined `, ` using Flutter-era names: `wifi`, `mobile` (cellular), `ethernet`, `bluetooth`, `vpn`; `none` if no active network, `unknown` if no known transport |
+| WiFi Name (SSID) | `WifiManager.connectionInfo.ssid` (quotes trimmed); §4 fallbacks |
+| WiFi BSSID | `connectionInfo.bssid` |
+| IPv4 Address | `connectionInfo.ipAddress` int → `intToIp`; 0 → `Unavailable` |
+| IPv6 Address | First `Inet6Address` on a `wlan*` interface (`NetworkInterface` enumeration), zone id (`%…`) stripped; none → `Unavailable` |
+| Gateway | `WifiManager.dhcpInfo.gateway` int → `intToIp`; 0 → `Unavailable` |
+| Subnet Mask | `dhcpInfo.netmask` int → `intToIp`; 0 → `Unavailable` |
+| Wifi Broadcast | Computed: `ipv4 or netmask.inv()` (same int representation); either 0 → `Unavailable` |
+
+Deprecated-API note: `connectionInfo`/`dhcpInfo` are deprecated since
+API 31 and may return redacted/zero values on newer Android versions
+despite permission (see AGENTS.md §9.1). IPv6 enumeration needs no permission.
+
+### 5.5 CPU — kernel files via `getCpuInfo()` (7 fields)
+
+Same keys/sources/formatting as the Flutter era's Kotlin channel handler,
+now a plain internal function (no platform channel):
+
+| Key (UI label) | Source | Transform |
+|---|---|---|
+| `availableCores` (Available Cores) | `Runtime.availableProcessors()` | `toString()` |
+| `totalCores` (Total Cores) | `/sys/devices/system/cpu/possible` | `"0-7"` → last+1; fallback `availableCores` |
+| `governor` (Governor) | `/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor` | trimmed verbatim |
+| `maxFrequency` (Max Frequency) | `/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq` (kHz) | `2.84GHz (2841MHz)` (GHz 2dp HALF_UP) |
+| `minFrequency` (Min Frequency) | `/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_min_freq` (kHz) | `N MHz` |
+| `hardware` (Hardware) | `/proc/cpuinfo` `Hardware:` line | text after `:` |
+| `features` (CPU Features) | `/proc/cpuinfo` `Features:`/`flags:` line | text after `:` |
+
+Each read is individually guarded; failures → `Unavailable`. Modern SELinux
+policy commonly blocks `/proc/cpuinfo` and parts of `/sys`, so `Unavailable`
+is expected on many devices.
+
+## 6. Permissions & privacy
+
+App code makes **no network requests** and collects/transmits nothing.
+
+| Permission | Type | Why |
+|---|---|---|
+| `ACCESS_FINE_LOCATION` | Dangerous (runtime) | Android requires it to reveal Wi-Fi SSID/BSSID; requested in `onCreate` when ungranted (§4) |
+| `ACCESS_COARSE_LOCATION` | Dangerous (runtime) | Requested alongside fine location |
+| `ACCESS_NETWORK_STATE` | Normal | Read active-network transports |
+| `ACCESS_WIFI_STATE` | Normal | Read Wi-Fi connection/DHCP info |
+| `INTERNET` | Normal | Retained release-build safeguard for local interface enumeration; never used for internet access |
+
+Removed vs Flutter era: `CHANGE_NETWORK_STATE` (plugin-internal),
+`READ_PHONE_STATE` (declared, unused), telephony feature declaration,
+`PROCESS_TEXT` queries (Flutter engine), `REQUEST_INSTALL_PACKAGES`
+stripping (was only needed to cancel a plugin-added permission).
+
+## 7. Dependencies
+
+**None.** No third-party libraries, no AndroidX. Only the Kotlin standard
+library (implicit). Framework APIs only: `Build`, `ActivityManager`,
+`StatFs`, `Settings.Global`, `DisplayMetrics`/`Configuration`,
+`ConnectivityManager`, `WifiManager`, `NetworkInterface`, sticky battery
+intent, `/proc`+`/sys` file reads.
+
+## 8. Build configuration
+
+| Item | Value |
+|---|---|
+| Gradle wrapper | `8.14` (`android/gradle/wrapper/`, scripts + jar committed) |
+| AGP / Kotlin | `8.11.1` / `2.2.20` (`android/build.gradle.kts` plugin block, applied in app module) |
+| Repositories | google + mavenCentral (+ gradlePluginPortal for plugins) via `settings.gradle.kts`; `FAIL_ON_PROJECT_REPOS` |
+| namespace / applicationId | `com.ni6hant.systeminfo` (unchanged from Flutter era = Play id) |
+| compileSdk / targetSdk / minSdk | 36 / 36 / **24** (pinned; was `flutter.minSdkVersion`) |
+| Java / Kotlin target | 17 |
+| Version | `versionName "1.0.0"`, `versionCode 13` in `app/build.gradle.kts` (from Flutter `1.0.0+13`; **next Play upload must be ≥ 14**) |
+| Release | minify + shrinkResources, `proguard-android-optimize.txt` + `app/proguard-rules.pro` (near-empty, in-repo since rewrite) |
+| Signing | Optional: `android/key.properties` (`keyAlias`/`keyPassword`/`storeFile`/`storePassword`, git-ignored) at repo `android/` root. Present → release signed; absent → release unsigned, debug unaffected |
+| Theme / icons | `@android:style/Theme.Material`; adaptive launcher icon (mipmap foregrounds + `@color/ic_launcher_background` `#000000` in `res/values/colors.xml`). No layout/style XML files. Source artwork: `assets/app_icon.png` (not packaged) |
+| Outputs | `android/app/build/outputs/apk/{debug,release}/`, AAB under `outputs/bundle/release/` |
+
+Build: `cd android` then `.\gradlew.bat assembleDebug|assembleRelease|bundleRelease`
+(or open `android/` in Android Studio). No tests in-tree.
+
+## 9. Migration deltas vs the Flutter implementation (2026-12-19)
+
+| Aspect | Flutter era | Native (current) |
+|---|---|---|
+| Code | `lib/main.dart` single file + plugins + Kotlin channel | Single `MainActivity.kt`, framework APIs only |
+| Dependencies | 8 pub packages (2 unused, 1 import-unused) | None |
+| UI | MaterialApp, collapsible `InfoSection`s, `InfoCard` + explanation bottom sheets | Programmatic ScrollView/LinearLayout rows, always visible |
+| Explanations | Required `?` sheet per field | **Removed** (bare-minimum trade-off) |
+| Display section | Nested inside Device | Top-level section |
+| Battery | Level snapshot, State live stream (never disposed) | Both snapshot at launch |
+| System Features | Collapsible bulleted sublist (`InfoCardList`) | One multiline row |
+| CPU data path | MethodChannel `com.ni6hant.systeminfo/cpu` → Kotlin | Internal `getCpuInfo()` function, same sources/formatting |
+| Network Play-Store bug | Debug Error card + `_networkError` mitigation | Removed with rewrite; native path needs release-device validation (AGENTS.md §9.1) |
+| Permissions | + `CHANGE_NETWORK_STATE`, `READ_PHONE_STATE`, telephony feature, `PROCESS_TEXT` queries, install-packages strip | Fine/coarse location, network/wifi state, `INTERNET` only |
+| Versioning | `pubspec.yaml` `1.0.0+13` → Flutter versionCode/Name | `app/build.gradle.kts` `1.0.0`/`13` (next upload ≥14) |
+| minSdk | `flutter.minSdkVersion` (unpinned) | 24 pinned |
+| Platforms | `ios/web/linux/macos/windows` templates present | Android only — folders deleted |

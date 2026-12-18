@@ -1,0 +1,270 @@
+# AGENTS.md — Working on System Info
+
+> **Read this first.** This file is the operating manual for any AI agent or
+> developer picking up this codebase. It describes the **native Android**
+> app (the Flutter implementation was removed on 2026-12-19 — see the
+> major-update log in §12). If this file and the code disagree, trust the
+> code and update this file.
+>
+> Deep reference (every displayed field, its framework source, permissions,
+> build config): [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+> Human-facing description: [README.md](README.md)
+
+---
+
+## 1. Documentation rule — mandatory for every major update
+
+**Every major update must update the Markdown docs in the same change.**
+Concretely, a major update (anything user-visible or structural: fields
+added/removed, permissions, architecture, dependencies, build/versioning,
+package identity, known-issue status) is not done until **all three** are
+updated and cross-checked against the code:
+
+1. `AGENTS.md` (this file) — rules, contracts, traps, recipes, **and a new
+   entry in the major-update log (§12)**.
+2. `docs/ARCHITECTURE.md` — field inventory, data sources, build config.
+3. `README.md` — product-facing behavior, permissions, build instructions,
+   known issues.
+
+Small copy/typo fixes to docs themselves, and comment-only code tweaks, are
+exempt. When in doubt, update the docs — stale docs are a bug here.
+
+## 2. What this app is (30-second version)
+
+**System Info** is a tiny, dependency-free, single-Activity **native
+Android** app (Kotlin, framework Views only) that displays detailed
+hardware/OS information about the device it runs on: device/build
+identifiers, display metrics, battery, network/Wi-Fi details, and
+CPU/kernel info — about 57 labelled values in one scrollable screen.
+
+It exists because the author reviews devices (e.g. projectors) and found
+manufacturers sometimes lie about specifications; the app shows the *actual*
+values the OS reports (usable RAM/disk vs advertised, real resolution,
+security patch date, …) simply and offline. Full story in [README.md](README.md).
+
+## 3. Product principles — non-negotiable
+
+1. **Open-source, ad-free, no payments, completely offline.** No backend, no
+   analytics, crash reporting, ads, or network requests. (The `INTERNET`
+   permission is retained only as a release-build safeguard for local
+   interface enumeration — see §7.)
+2. **Radically small and simple.** Zero third-party dependencies: plain
+   `android.app.Activity`, platform theme, programmatic Views. Do not add
+   libraries (AppCompat, Compose, plugins…) without a strong reason — APK
+   size and bare-bones simplicity are the point of the native rewrite.
+3. **Show the raw reported values**, one screen, no accounts, no settings.
+4. **Minimal, justified permissions.** The app asks for exactly one runtime
+   permission: location, because Android gates Wi-Fi SSID/BSSID behind it.
+   Any new permission needs a reason, a manifest entry, graceful denial
+   handling, and a README note.
+5. **Explanations were deliberately dropped in the native rewrite** (they
+   were the Flutter app's differentiator; the rewrite trades them for the
+   smallest possible app that still shows all the information). Restoring
+   them is a product decision, not a drive-by change — see §12.
+
+## 4. Repo map
+
+| Path | What it is | Edit? |
+|---|---|---|
+| `android/app/src/main/java/com/ni6hant/systeminfo/MainActivity.kt` | **The entire app**: UI construction, all five sections, native CPU reader (`getCpuInfo()`), formatting helpers. | Yes — main work happens here |
+| `android/app/src/main/AndroidManifest.xml` | Permissions + the single launcher activity. Platform theme only. | Carefully (§7, §8) |
+| `android/app/build.gradle.kts` | App module: versions, signing, minify. **Version source of truth** (`versionCode`/`versionName` in `defaultConfig`). | Yes |
+| `android/build.gradle.kts`, `android/settings.gradle.kts` | Plugin versions (AGP `8.11.1`, Kotlin `2.2.20`), repositories. | Rarely |
+| `android/gradle/wrapper/`, `android/gradlew(.bat)` | Gradle `8.14` wrapper — **committed** (do not re-ignore. `android/.gitignore` was fixed for this in the rewrite). | No |
+| `android/app/proguard-rules.pro` | Release rules file (intentionally near-empty; no reflection/JNI in app). | Rarely |
+| `android/app/src/main/res/mipmap-*`, `res/values/colors.xml` | Launcher icons (adaptive icon: foreground PNGs + `#000000` background). **No generator config anymore** — regenerate via Android Studio's Image Asset tool if the icon changes. | Rarely |
+| `assets/app_icon.png` | Source artwork the mipmaps were generated from. Not bundled in the APK. | Rarely |
+| `AGENTS.md`, `docs/ARCHITECTURE.md`, `README.md` | The docs. Update with every major change (§1). | Yes |
+| `android/key.properties`, `*.jks`, `android/local.properties`, `**/build/`, `.gradle/`, `.kotlin/` | Signing secrets / local config / build output. Git-ignored. **Never commit, never print secrets.** (`key.properties` keys: `keyAlias`, `keyPassword`, `storeFile`, `storePassword`.) | No |
+
+Removed in the rewrite (do not resurrect without a product decision):
+`lib/`, `pubspec.*`, `.metadata`, `analysis_options.yaml`, `test/`,
+`ios/ web/ linux/ macos/ windows/`, `.flutter-plugins-dependencies`, the
+old Kotlin platform-channel `MainActivity`, Flutter launch themes/splash
+drawables. There are currently **no tests** — verification is build +
+on-device (see §10, §11).
+
+## 5. Architecture in one screen
+
+```
+MainActivity : Activity            (platform Theme.Material, label "System Info")
+└── ScrollView
+    └── LinearLayout (vertical, 16dp padding, built in onCreate)
+        ├── "Device"   TextView header + "Label: value" rows   [Build.* snapshot]
+        ├── "Display"  header + rows                           [DisplayMetrics]
+        ├── "Battery"  header + rows                           [sticky intent, snapshot]
+        ├── "Network"  header + rows                           [Connectivity/WifiManager]
+        └── "CPU"      header + rows                           [getCpuInfo(): /proc, /sys]
+```
+
+Everything is read once at launch (display metrics follow configuration
+changes via the normal Activity lifecycle). There is no refresh button, no
+state class, no second screen, no persistence. Wi-Fi detail rows keep live
+`TextView` references (`wifiFields` map) so they can be refreshed in place
+when the location-permission result arrives.
+
+## 6. UI building blocks (all in `MainActivity.kt`)
+
+| Helper | Role |
+|---|---|
+| `addSection(container, title)` | Bold 18sp green-tinted header `TextView`. |
+| `addField(container, label, value)` | Selectable `TextView` reading `Label: value` (14sp, wrapped). Returns the view. Selectable so specs can be copied out. |
+| `addWifiField(container, key, label)` | `addField` + registers the view in `wifiFields` for later refresh. |
+| `setWifiField(key, value)` / `setAllWifiFields(value)` | Rewrites a registered Wi-Fi row's `Label: value` text. |
+| `dp(Int)` | dp → px via display density. |
+| `formatBytes(Long)` | `120.0 GB` style (1024-based, B…TB, one decimal). RAM + disk. |
+| `intToIp(Int)` | WifiManager little-endian int → dotted IPv4. |
+| `String?.orUnavailable()` / `Array<String>?.orUnavailableJoined()` | Empty/null → `Unavailable` (arrays joined with `, `). |
+| `dimenDp(name)` | Framework dimen (status/nav bar) by resource lookup → dp string, else `Unavailable`. |
+| `densityBucket(dpi)` | mdpi/hdpi/xhdpi/xxhdpi/xxxhdpi thresholds. |
+| `isPhysicalDevice()` | Heuristic emulator check (see ARCHITECTURE.md). |
+
+## 7. Hard invariants & contracts
+
+1. **Package identity is unchanged:** `applicationId` and `namespace` stay
+   `com.ni6hant.systeminfo` (the Play Store id). Changing it breaks Play
+   updates. Kotlin package is `com.ni6hant.systeminfo` and the source now
+   lives in the matching folder `java/com/ni6hant/systeminfo/` (the old
+   Flutter-era folder/package mismatch is gone).
+2. **Versioning lives in `android/app/build.gradle.kts`**: `versionName`
+   `1.0.0`, `versionCode` `13` (carried over from Flutter `1.0.0+13`).
+   **The next Play upload must use versionCode 14+** (13 is already consumed
+   by the Flutter release). Bump both fields there; nowhere else.
+3. **SDK pins:** `compileSdk`/`targetSdk` **36**, `minSdk` **24** (now pinned
+   in-repo; was `flutter.minSdkVersion`), Java/Kotlin target **17**. `minSdk`
+   24 is what the simple code assumes (e.g. `ConnectivityManager.activeNetwork`,
+   runtime permissions, `Settings.Global.DEVICE_NAME` need no legacy branches).
+4. **Zero dependencies.** Only the implicit Kotlin stdlib. No layout XML, no
+   custom styles — platform `Theme.Material` in the manifest, UI built in
+   code. Adding a dependency is a major update (docs + size justification).
+5. **Permissions** (`AndroidManifest.xml`): `ACCESS_FINE_LOCATION` +
+   `ACCESS_COARSE_LOCATION` (**dangerous**, runtime-requested — Android
+   requires location for Wi-Fi SSID/BSSID); `ACCESS_NETWORK_STATE`,
+   `ACCESS_WIFI_STATE` (normal, auto-granted — connection type / Wi-Fi
+   details); `INTERNET` (normal; retained release-build safeguard for local
+   interface enumeration, **not** used for internet access). Removed vs the
+   Flutter era: `CHANGE_NETWORK_STATE` (was a `connectivity_plus` internal),
+   `READ_PHONE_STATE` (was declared but never used), the telephony hardware
+   feature, and the Flutter engine's `PROCESS_TEXT` queries block.
+6. **Location flow:** if fine location is not granted, `onCreate` requests
+   fine+coarse; Wi-Fi rows show `Location permission denied` until then;
+   `onRequestPermissionsResult` calls `refreshWifiFields()`, which fills real
+   values on grant (or `Location permission denied` on denial, or
+   `Unavailable` when granted but SSID is unknown / not on Wi-Fi). There is
+   no in-app re-ask button and no Settings deep-link — relaunch re-requests
+   while not granted. Denial must never crash or leave blank rows.
+7. **CPU reader contract (internal now, no platform channel):**
+   `getCpuInfo(): Map<String,String>` with keys `availableCores`,
+   `totalCores`, `governor`, `maxFrequency`, `minFrequency`, `hardware`,
+   `features` — same keys, sources, and formatting as the Flutter-era Kotlin
+   code (see ARCHITECTURE.md §7). Per-field failures degrade to
+   `"Unavailable"` (SELinux blocks many `/proc`/`/sys` paths on modern
+   Android — that is normal, not a bug).
+
+## 8. Recipes for common changes
+
+**Add a device field:** one `addField(container, "Label", <value>.orUnavailable())`
+line in `addDeviceSection`, using the `Build.*` property; guard newer fields
+by `Build.VERSION.SDK_INT` (e.g. `BASE_OS` needs 27) when `minSdk` requires it.
+For sizes use `formatBytes(...)`; for `List<String>`/arrays use
+`orUnavailableJoined()` or a `joinToString("\n")` multiline field.
+
+**Add a field to a section:** same one-liner in that section's `addXSection`
+function. For Wi-Fi details, register via `addWifiField` and populate it in
+`refreshWifiFields()` (respect the permission-denied / unavailable fallbacks).
+
+**Add a CPU field:** in `getCpuInfo()`, read the `/proc` or `/sys` source
+inside its own try/catch with `"Unavailable"` default under the exact map
+key; then one `addField` in `addCpuSection` reading `cpu["<key>"] ?: "Unavailable"`.
+Verify on a real device — SELinux often blocks these paths.
+
+**Add a top-level section:** write `addXSection(container)` (header + fields),
+call it from `onCreate` in display order. Keep the snapshot-at-launch model.
+
+**Add a permission:** justify in README/PR, declare in the manifest, request
+at runtime with `requestPermissions`, handle denial with an in-UI message,
+update ARCHITECTURE.md's permission table. Remember §1: docs in same change.
+
+## 9. Known issues & traps (verified in current code)
+
+1. **Network values are device/Android-dependent.** `WifiManager.connectionInfo`
+   and `dhcpInfo` are deprecated (API 31+) and increasingly redacted:
+   SSID/BSSID/IP can come back as `<unknown ssid>`, `02:00:00:…`, or zeros
+   despite the location grant, depending on Android version/OEM. The app
+   maps those to `Unavailable`. The old Flutter app had a "network info
+   missing on Play Store builds" bug with a temporary debug-error card; that
+   code path and card were **removed with the rewrite**. **Do not declare the
+   native network path fixed for release builds until verified on a
+   release-signed build on a real device** (grant + deny flows, Wi-Fi and
+   non-Wi-Fi states).
+2. **Battery is a pure snapshot.** Level and state are read once from the
+   sticky `ACTION_BATTERY_CHANGED` intent; nothing updates while the app sits
+   open (the Flutter app live-updated state only). Standard for bare-minimum;
+   relaunch to re-read.
+3. **Location prompt appears on first launch** (whenever not yet granted);
+   denial leaves the "Location permission denied" rows until relaunch.
+4. **`Is Physical Device?` is a heuristic**, reimplemented from the old
+   `device_info_plus` checks (fingerprint/model/hardware/product/manufacturer
+   substrings). Short codes/names on future emulators or odd OEM ROMs can
+   misclassify; treat the field as indicative.
+5. **`Name` source changed** vs the plugin era: now the user-set device name
+   (`Settings.Global.DEVICE_NAME`), not a Build field.
+6. **Release signing is optional now:** if `android/key.properties` is
+   absent, release builds are simply unsigned (fresh clones can build/debug);
+   if present, its four keys are cast unconditionally — keep them correct.
+   **Never commit the file or the keystore.** Release uses minify + resource
+   shrink with `proguard-rules.pro` (present in-repo since the rewrite).
+7. **No tests exist** (the Flutter smoke test was deleted with Flutter).
+   Verification = Gradle builds + on-device runs. Emulators differ
+   (physical-device heuristic, Wi-Fi, `/proc/cpuinfo` content, location).
+8. **Launcher icon has no generator config anymore.** Mipmaps in
+   `res/mipmap-*` are the shipped artefacts; `assets/app_icon.png` is only
+   the source artwork. Regenerate via Android Studio → Image Asset.
+9. **Stale-artifact awareness:** `android/build/`, `android/app/build/`,
+   `.gradle/`, `.kotlin/` and `android/local.properties` are local/machine
+   files (git-ignored). Ignore/avoid editing generated outputs.
+
+## 10. Build, run, release
+
+Prereqs: JDK 17+ and Android SDK platform 36 (SDK location via
+`android/local.properties` `sdk.dir`, generated by Android Studio / `sdkmanager`).
+
+```powershell
+cd android
+.\gradlew.bat assembleDebug      # debug APK → app\build\outputs\apk\debug\
+.\gradlew.bat assembleRelease    # release APK (signed only if key.properties exists)
+.\gradlew.bat bundleRelease      # release AAB for Play Store
+```
+
+Or open the `android/` folder in Android Studio and run the `app` configuration.
+
+- Version source of truth: `versionCode`/`versionName` in
+  `android/app/build.gradle.kts` (§7.2 — next Play versionCode must be ≥ 14).
+- Distribution: [Play Store](https://play.google.com/store/apps/details?id=com.ni6hant.systeminfo)
+  and [GitHub Releases](https://github.com/ni6hant/android-system-info-open-source-ad-free/releases)
+  (repo: `github.com/ni6hant/android-system-info-open-source-ad-free`).
+
+## 11. Agent verification checklist (before declaring a change done)
+
+- [ ] `.\gradlew.bat assembleDebug` succeeds (and `assembleRelease` if build/signing touched)
+- [ ] New/changed fields render on a **real Android device**, incl. Network grant **and** deny flows, Wi-Fi vs non-Wi-Fi
+- [ ] No new dependencies/permissions without justification + docs (§1, §3, §7)
+- [ ] Secrets untouched and uncommitted (`key.properties`, keystores); package id and version contract (§7) intact
+- [ ] **`AGENTS.md` + `docs/ARCHITECTURE.md` + `README.md` updated in the same change**, including a §12 log entry for major updates
+
+## 12. Major-update log
+
+- **2026-12-19 — Native rewrite (Flutter removed).** The Flutter app
+  (single-file Dart UI + plugins + Kotlin platform channel) was replaced by
+  a dependency-free native Kotlin app: one `Activity`, programmatic Views,
+  platform theme, no layout XML, no libraries. Same ~57 information fields
+  (Device 32, Display 8 — now a top-level section instead of nested inside
+  Device, Battery 2, Network 8, CPU 7), now read directly from framework
+  APIs (`Build.*`, `DisplayMetrics`, sticky battery intent,
+  `ConnectivityManager`/`WifiManager`, `/proc`+`/sys`). Deliberate
+  bare-minimum trade-offs: per-field **explanations removed**, battery is a
+  launch snapshot (no live stream), System Features is one multiline field
+  (was collapsible list), dropped permissions `CHANGE_NETWORK_STATE` +
+  `READ_PHONE_STATE`. Versioning moved from `pubspec.yaml` to
+  `android/app/build.gradle.kts` (kept `1.0.0`/13; next Play upload needs
+  14+). The mandatory docs rule (§1) was introduced with this update.

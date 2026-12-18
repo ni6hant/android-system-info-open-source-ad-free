@@ -1,34 +1,58 @@
-// ============================================================
-// build.gradle.kts — Android build configuration
-//
-// This file tells Gradle how to compile and package your app.
-// Docs: https://developer.android.com/build
-// ============================================================
-
+// App module build file — pure Android (no Flutter, no dependencies).
 import java.util.Properties
-import java.io.FileInputStream
+
+// Release signing credentials live in android/key.properties (git-ignored,
+// never committed). If the file is absent the release build is unsigned,
+// so a fresh clone can still build and run debug builds.
+val keyPropertiesFile = rootProject.file("key.properties")
+val keyProperties = Properties()
+if (keyPropertiesFile.exists()) {
+    keyProperties.load(keyPropertiesFile.inputStream())
+}
 
 plugins {
     id("com.android.application")
-    id("kotlin-android")
-    id("dev.flutter.flutter-gradle-plugin")
-}
-
-// ============================================================
-// Load signing credentials from key.properties
-// We read them from a separate file so they never end up
-// hardcoded in this file which IS committed to git
-// ============================================================
-val keyPropertiesFile = rootProject.file("../android/key.properties")
-val keyProperties = Properties()
-if (keyPropertiesFile.exists()) {
-    keyProperties.load(FileInputStream(keyPropertiesFile))
+    id("org.jetbrains.kotlin.android")
 }
 
 android {
     namespace = "com.ni6hant.systeminfo"
     compileSdk = 36
-    ndkVersion = flutter.ndkVersion
+
+    defaultConfig {
+        applicationId = "com.ni6hant.systeminfo"
+        minSdk = 24
+        targetSdk = 36
+        // Version source of truth (was pubspec.yaml in the Flutter era).
+        // Keep versionCode monotonic for Play Store uploads: next upload = 14.
+        versionCode = 13
+        versionName = "1.0.0"
+    }
+
+    signingConfigs {
+        if (keyPropertiesFile.exists()) {
+            create("release") {
+                keyAlias = keyProperties["keyAlias"] as String
+                keyPassword = keyProperties["keyPassword"] as String
+                storeFile = file(keyProperties["storeFile"] as String)
+                storePassword = keyProperties["storePassword"] as String
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (keyPropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -38,56 +62,4 @@ android {
     kotlinOptions {
         jvmTarget = JavaVersion.VERSION_17.toString()
     }
-
-    // ============================================================
-    // signingConfigs — defines HOW to sign the app
-    // We define a 'release' config that reads from key.properties
-    // Docs: https://developer.android.com/build/build-variants#signing
-    // ============================================================
-    signingConfigs {
-        create("release") {
-            keyAlias = keyProperties["keyAlias"] as String
-            keyPassword = keyProperties["keyPassword"] as String
-            storeFile = file(keyProperties["storeFile"] as String)
-            storePassword = keyProperties["storePassword"] as String
-        }
-    }
-
-    defaultConfig {
-        applicationId = "com.ni6hant.systeminfo"
-        minSdk = flutter.minSdkVersion
-        targetSdk = 36
-        versionCode = flutter.versionCode
-        versionName = flutter.versionName
-    }
-
-    buildTypes {
-        // debug builds use debug signing — fine for development
-        getByName("debug") {
-            signingConfig = signingConfigs.getByName("debug")
-        }
-
-        // release builds use our keystore — required for Play Store
-        // Docs: https://developer.android.com/build/build-variants#build-types
-        getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
-
-            // Enables code shrinking and obfuscation
-            // Removes unused code to reduce APK size
-            // Docs: https://developer.android.com/build/shrink-code
-            isMinifyEnabled = true
-
-            // Enables resource shrinking — removes unused resources
-            isShrinkResources = true
-
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-        }
-    }
-}
-
-flutter {
-    source = "../.."
 }

@@ -1,18 +1,118 @@
-# Andrioid System Information which is Open-Source, Ad-free, No Payments and Completely offline
-Every new device I get I need to go through all the data especially if it's a product I review as I have seen [Manufacturer's lying about the specifications of the device](https://ni6hant.com/projectors/hy/300-pro-plus/). So, I decided to create something that can be easily downloaded from the playstore that's not full of crap(full-screen ads, payment screens, annoying naggings, privacy risks permissions access and just NOT BEING SIMPLE).
+# System Info — Android System Information
 
-# Download & Install
-You can download it directly from  [Play Store](https://play.google.com/store/apps/details?id=com.ni6hant.systeminfo) or [Releases Tab](https://github.com/ni6hant/android-system-info-open-source-ad-free/releases).
+**Open-source, ad-free, no payments, and completely offline.**
 
-# Developer Notebook
-## System Design Choices
-1. Explanation Added
-<br>While I was pulling all system information to show in application I realized there are a lot of technical stuff in it that even I don't understand so I decided to add an Explanation button which the AI suggested to just use an alert-box but I confronted it as it was not an actual alert and it didn't fit the use case. We ended up using something much less promiscuous.
+System Info shows the real specifications of the Android device you are
+holding — close to a hundred values in one simple screen. No ads, no
+paywalls, no nagging popups, no privacy-invasive permissions, no account,
+no tracking. Just open it and know your device.
 
-## Bugs
+> **Native rewrite (2026-12-19):** the app was rebuilt from Flutter into a
+> tiny native Android app — a single Kotlin `Activity`, framework APIs only,
+> zero third-party dependencies. It shows the same system information as
+> before. The one deliberate trade-off for being as small as possible: the
+> old per-field explanation popups are gone. Everything else — offline,
+> ad-free, honest raw values — is unchanged.
 
-1. Network Infomation doesn't show
-<br>While the application works perfectly on the local version, the play store version doesn't show the network information at all. For this version, the network part has been wrapped around a try-catch block and show an error in the production version of the application because there is where the issue lies.
-<br>
-The issue is most likely in the missing permissions which I have already fixed but since the time to deploy can be very long, I decided to add it in this version and will be removed from the next one as required.
+## Why this app exists
 
+Every new device I get, I need to go through all its data — especially when
+it's a product I review, because I keep finding
+[manufacturers lying about the specifications of the device](https://ni6hant.com/projectors/hy/300-pro-plus/).
+
+So I built something I can download from the Play Store that isn't full of
+crap (full-screen ads, payment screens, annoying nagging, privacy-risk
+permission grabs, and just *not being simple*).
+
+That goal shapes the details you will notice:
+
+- **Advertised vs actual.** Devices showing ~7 GB of usable RAM out of an
+  advertised 8 GB, or less usable storage than the box says, aren't lying by
+  much — the app shows the actual usable sizes Android reports.
+- **Raw values, plainly labelled.** Build fingerprints, codenames, CPU
+  governors and the like, exactly as the OS reports them.
+
+## Download & install
+
+- **Play Store:** [com.ni6hant.systeminfo](https://play.google.com/store/apps/details?id=com.ni6hant.systeminfo)
+- **GitHub Releases:** [releases tab](https://github.com/ni6hant/android-system-info-open-source-ad-free/releases)
+
+## What it shows
+
+One scrollable screen, five sections:
+
+| Section | What's inside |
+|---|---|
+| **Device** | Android version & API level, brand/model/manufacturer, board, bootloader, fingerprint, build ID/tags/type, supported CPU architectures (ABIs), low-RAM & physical-device flags, RAM and disk sizes (actual usable sizes), security patch date, all system features |
+| **Display** | Logical resolution (dp), physical resolution (px), pixel ratio & density bucket, status-bar and bottom-inset sizes, orientation, your text-scale setting |
+| **Battery** | Charge level (%) and charging state — read when the app opens |
+| **Network** | Connection type (Wi-Fi/mobile/VPN…), Wi-Fi name (SSID), BSSID, IPv4/IPv6 addresses, gateway, subnet mask, broadcast address |
+| **CPU** | Available vs total cores, min/max frequency, CPU governor, hardware platform, supported CPU features — read directly from the Linux kernel (`/proc`, `/sys`). Some of these are blocked by Android on many devices and will show *Unavailable* |
+
+Values are long-press selectable, so you can copy specs straight out of the app.
+
+## Privacy & permissions
+
+The app makes **no network requests** and sends your data nowhere. It is
+open-source (this repo), ad-free, and has no analytics or tracking.
+
+Android only gates *some* of this data behind permissions, so the manifest
+asks for a small, specific set:
+
+- **Location (fine + coarse)** — the one runtime prompt you will see. Not
+  because the app wants your location: Android requires it before it will
+  reveal the name (SSID) and hardware address (BSSID) of the Wi-Fi network
+  you're connected to. Decline it and the Wi-Fi rows simply say
+  *Location permission denied*; grant it and they fill in immediately.
+- **Network state / Wi-Fi state** — normal (auto-granted) permissions needed
+  to read connection type and Wi-Fi details.
+- **Internet** — declared so Android lets the app enumerate your local
+  network interfaces in release builds. The app never accesses the internet.
+
+## Building from source
+
+You need JDK 17+ and the Android SDK (platform 36). No Flutter required.
+
+```powershell
+cd android
+.\gradlew.bat assembleDebug     # debug APK: app\build\outputs\apk\debug\
+.\gradlew.bat assembleRelease   # release APK
+.\gradlew.bat bundleRelease     # release AAB for the Play Store
+```
+
+Or open the `android/` folder in Android Studio and run the `app` configuration.
+
+Notes:
+
+- The entire app is one file:
+  `android/app/src/main/java/com/ni6hant/systeminfo/MainActivity.kt`.
+- Release signing uses `android/key.properties`, which is (deliberately)
+  **not** in this repo. If it's absent, release builds are simply unsigned;
+  debug builds always work. See `AGENTS.md` for the expected keys.
+- App version lives in `android/app/build.gradle.kts`
+  (`versionName "1.0.0"`, `versionCode 13`).
+
+## Known issues
+
+- **Some network values depend on your Android version.** On newer Android
+  versions the system increasingly withholds Wi-Fi name/address details, so
+  those rows may show *Unavailable* even after granting location. The
+  previous Flutter app had a separate "network info missing on Play Store
+  builds" bug (with a temporary debug-error card); that code was removed
+  with the native rewrite, and the new native network path still needs
+  validation on a release-signed build on a real device before anyone
+  declares the issue closed.
+- **CPU details often show *Unavailable*.** Android blocks apps from reading
+  parts of `/proc` and `/sys` on modern devices; that's the OS saying no,
+  not an app bug.
+- **Battery readings are from when the app opened.** Reopen the app to re-read.
+
+## For developers / agents
+
+- **[AGENTS.md](AGENTS.md)** — how this app works, its invariants, recipes
+  for common changes, known traps, the build/release notes, and the
+  major-update log. Start there. It also contains a **mandatory rule: every
+  major update must update these Markdown docs in the same change.**
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — field-by-field
+  inventory of everything shown, where each value comes from (framework API
+  or kernel file), permissions, and build configuration.

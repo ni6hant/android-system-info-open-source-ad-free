@@ -1,90 +1,33 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    package="com.ni6hant.systeminfo">
-    <application
-        android:label="System Info"
-        android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:taskAffinity=""
-            android:theme="@style/LaunchTheme"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-            android:hardwareAccelerated="true"
-            android:windowSoftInputMode="adjustResize">
-            <!-- Specifies an Android theme to apply to this Activity as soon as
-                 the Android process has started. This theme is visible to the user
-                 while the Flutter UI initializes. After that, this theme continues
-                 to determine the Window background behind the Flutter UI. -->
-            <meta-data
-              android:name="io.flutter.embedding.android.NormalTheme"
-              android:resource="@style/NormalTheme"
-              />
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity>
-        <!-- Don't delete the meta-data below.
-             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
-        <meta-data
-            android:name="flutterEmbedding"
-            android:value="2" />
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-
-    </application>
-
-            <!-- ACCESS_NETWORK_STATE — Allows reading network connection type
-         (wifi, mobile, ethernet etc). Normal permission, auto-granted.
-         Docs: https://developer.android.com/reference/android/Manifest.permission#ACCESS_NETWORK_STATE -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-
-    <!-- ACCESS_WIFI_STATE — Allows reading wifi connection details
-         like BSSID and link speed. Normal permission, auto-granted.
-         Docs: https://developer.android.com/reference/android/Manifest.permission#ACCESS_WIFI_STATE -->
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-
-    <!-- CHANGE_NETWORK_STATE — Required by connectivity_plus internally
-         Normal permission, auto-granted.
-         Docs: https://developer.android.com/reference/android/Manifest.permission#CHANGE_NETWORK_STATE -->
-    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
-
-    <!-- ACCESS_FINE_LOCATION — Required on Android 8+ to read wifi SSID.
-         This is a DANGEROUS permission — the user will see a popup
-         asking them to approve it at runtime.
-         Docs: https://developer.android.com/reference/android/Manifest.permission#ACCESS_FINE_LOCATION -->
+    <!-- Requested at runtime (dangerous) only so Android reveals Wi-Fi
+         SSID/BSSID. The app never uses location for anything else. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <uses-feature android:name="android.hardware.telephony" android:required="false" /> // Declare telephony is optional for WiFi-only tablets
+    <!-- Normal (auto-granted) permissions for reading connection type and
+         Wi-Fi details. INTERNET is retained as a safeguard so local network
+         interface enumeration works in release builds; the app itself makes
+         no network requests. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Explicitly remove REQUEST_INSTALL_PACKAGES that permission_handler
-     adds internally — we don't need it and Google flags it for review.
-     The tools:node="remove" tells the manifest merger to strip it out
-     even if a dependency tries to add it.
-     Docs: https://developer.android.com/build/manage-manifests#merge-rule-markers -->
-    <uses-permission
-    android:name="android.permission.REQUEST_INSTALL_PACKAGES"
-    tools:node="remove" />
+    <application
+        android:label="System Info"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.Material"
+        android:allowBackup="false">
 
-    <!-- Required for network_info_plus to access NetworkInterface
-     on Android 10+ release builds
-     Without this getInterfaceAddresses() returns null -->
-     <uses-permission android:name="android.permission.INTERNET" />
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
-
-    <!-- Required to query activities that can process text, see:
-         https://developer.android.com/training/package-visibility and
-         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
-
-         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.PROCESS_TEXT"/>
-            <data android:mimeType="text/plain"/>
-        </intent>
-    </queries>
+    </application>
 </manifest>

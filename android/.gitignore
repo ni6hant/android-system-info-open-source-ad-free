@@ -1,14 +1,13 @@
-gradle-wrapper.jar
-/.gradle
-/captures/
-/gradlew
-/gradlew.bat
-/local.properties
-GeneratedPluginRegistrant.java
+*.iml
+.gradle/
+.kotlin/
+local.properties
+/build/
+/app/build/
+captures/
 .cxx/
-
-# Remember to never publicly share your keystore.
-# See https://flutter.dev/to/reference-keystore
+.externalNativeBuild/
+# Signing secrets — never commit (see app/build.gradle.kts)
 key.properties
 **/*.keystore
 **/*.jks
