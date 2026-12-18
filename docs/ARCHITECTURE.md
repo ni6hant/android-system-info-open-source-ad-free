@@ -46,8 +46,8 @@ No XML layouts, no custom styles/drawables beyond launcher mipmaps.
 
 | Helper | Semantics |
 |---|---|
-| `formatBytes(Long)` | ≤0 → `0 B`; else repeatedly ÷1024 → one-decimal `B/KB/MB/GB/TB` via `Locale.US` (e.g. `120.0 GB`). Used for RAM (bytes from `MemoryInfo`) and disk (`StatFs`). |
-| `intToIp(Int)` | Dotted IPv4 from a WifiManager int (little-endian: low byte is first octet). |
+| `formatBytes(Long)` | ≤0 → `0 B`; else repeatedly ÷1024 → one-decimal `B/KB/MB/GB/TB` via `Locale.US` (e.g. `120.0 GB`). Used for RAM (bytes from `MemoryInfo`) and disk (`StatFs`). Internal + unit-tested. |
+| `intToIp(Int)` | Dotted IPv4 from a WifiManager int (little-endian: low byte is first octet). Internal + unit-tested. |
 | `String?.orUnavailable()` | null/empty → `Unavailable`. Applied to `Build.*` strings, device name, SSID/BSSID. |
 | `Array<String>?.orUnavailableJoined()` | null/empty → `Unavailable`; else `joinToString(", ")`. Used for ABI lists. |
 | `dimenDp(name)` | Framework dimen by `getIdentifier(name,"dimen","android")` → `N dp` (px÷density, rounded); missing → `Unavailable`. |
@@ -186,8 +186,9 @@ stripping (was only needed to cancel a plugin-added permission).
 
 ## 7. Dependencies
 
-**None.** No third-party libraries, no AndroidX. Only the Kotlin standard
-library (implicit). Framework APIs only: `Build`, `ActivityManager`,
+**None at runtime.** No third-party libraries, no AndroidX. Only the Kotlin
+standard library (implicit). Test-only: JUnit 4 (`testImplementation`,
+never packaged in the APK). Framework APIs only: `Build`, `ActivityManager`,
 `StatFs`, `Settings.Global`, `DisplayMetrics`/`Configuration`,
 `ConnectivityManager`, `WifiManager`, `NetworkInterface`, sticky battery
 intent, `/proc`+`/sys` file reads.
@@ -209,7 +210,9 @@ intent, `/proc`+`/sys` file reads.
 | Outputs | `android/app/build/outputs/apk/{debug,release}/`, AAB under `outputs/bundle/release/` |
 
 Build: `cd android` then `.\gradlew.bat assembleDebug|assembleRelease|bundleRelease`
-(or open `android/` in Android Studio). No tests in-tree.
+(or open `android/` in Android Studio). Tests: `.\gradlew.bat testDebugUnitTest`
+(JVM unit tests for the pure helpers in `SystemInfoHelpersTest.kt`; no
+instrumented tests). Measured debug APK after the native rewrite: ~0.99 MB.
 
 ## 9. Migration deltas vs the Flutter implementation (2026-12-19)
 

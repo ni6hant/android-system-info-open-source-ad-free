@@ -66,3 +66,8 @@ kotlin {
         jvmTarget.set(JvmTarget.JVM_17)
     }
 }
+
+dependencies {
+    // Test-only: packaged nowhere in the APK. The app itself has zero runtime deps.
+    testImplementation("junit:junit:4.13.2")
+}

@@ -67,6 +67,7 @@ security patch date, …) simply and offline. Full story in [README.md](README.m
 | Path | What it is | Edit? |
 |---|---|---|
 | `android/app/src/main/java/com/ni6hant/systeminfo/MainActivity.kt` | **The entire app**: UI construction, all five sections, native CPU reader (`getCpuInfo()`), formatting helpers. | Yes — main work happens here |
+| `android/app/src/test/java/com/ni6hant/systeminfo/SystemInfoHelpersTest.kt` | JVM unit tests for the pure helpers (`formatBytes`, `intToIp`, `densityBucket`, `parseTotalCores`). Run `gradlew testDebugUnitTest`. | Yes, when helpers change |
 | `android/app/src/main/AndroidManifest.xml` | Permissions + the single launcher activity. Platform theme only. | Carefully (§7, §8) |
 | `android/app/build.gradle.kts` | App module: versions, signing, minify. **Version source of truth** (`versionCode`/`versionName` in `defaultConfig`). | Yes |
 | `android/build.gradle.kts`, `android/settings.gradle.kts` | Plugin versions (AGP `8.11.1`, Kotlin `2.2.20`), repositories. | Rarely |
@@ -81,8 +82,9 @@ Removed in the rewrite (do not resurrect without a product decision):
 `lib/`, `pubspec.*`, `.metadata`, `analysis_options.yaml`, `test/`,
 `ios/ web/ linux/ macos/ windows/`, `.flutter-plugins-dependencies`, the
 old Kotlin platform-channel `MainActivity`, Flutter launch themes/splash
-drawables. There are currently **no tests** — verification is build +
-on-device (see §10, §11).
+drawables. JVM unit tests cover only the pure helpers; there are no
+instrumented/on-device automated tests — verification is
+`testDebugUnitTest` + builds + on-device (see §10, §11).
 
 ## 5. Architecture in one screen
 
@@ -214,9 +216,12 @@ update ARCHITECTURE.md's permission table. Remember §1: docs in same change.
    if present, its four keys are cast unconditionally — keep them correct.
    **Never commit the file or the keystore.** Release uses minify + resource
    shrink with `proguard-rules.pro` (present in-repo since the rewrite).
-7. **No tests exist** (the Flutter smoke test was deleted with Flutter).
-   Verification = Gradle builds + on-device runs. Emulators differ
-   (physical-device heuristic, Wi-Fi, `/proc/cpuinfo` content, location).
+7. **Test coverage is helper-only.** JVM unit tests cover the pure helpers
+   (`formatBytes`, `intToIp`, `densityBucket`, `parseTotalCores`); the
+   Flutter smoke test was deleted with Flutter and there are no instrumented
+   tests. Verification = `testDebugUnitTest` + Gradle builds + on-device
+   runs. Emulators differ (physical-device heuristic, Wi-Fi,
+   `/proc/cpuinfo` content, location).
 8. **Launcher icon has no generator config anymore.** Mipmaps in
    `res/mipmap-*` are the shipped artefacts; `assets/app_icon.png` is only
    the source artwork. Regenerate via Android Studio → Image Asset.
@@ -231,6 +236,7 @@ Prereqs: JDK 17+ and Android SDK platform 36 (SDK location via
 
 ```powershell
 cd android
+.\gradlew.bat testDebugUnitTest  # JVM tests for the pure helpers
 .\gradlew.bat assembleDebug      # debug APK → app\build\outputs\apk\debug\
 .\gradlew.bat assembleRelease    # release APK (signed only if key.properties exists)
 .\gradlew.bat bundleRelease      # release AAB for Play Store
@@ -246,7 +252,7 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
 
 ## 11. Agent verification checklist (before declaring a change done)
 
-- [ ] `.\gradlew.bat assembleDebug` succeeds (and `assembleRelease` if build/signing touched)
+- [ ] `.\gradlew.bat testDebugUnitTest assembleDebug` succeed (and `assembleRelease` if build/signing touched)
 - [ ] New/changed fields render on a **real Android device**, incl. Network grant **and** deny flows, Wi-Fi vs non-Wi-Fi
 - [ ] No new dependencies/permissions without justification + docs (§1, §3, §7)
 - [ ] Secrets untouched and uncommitted (`key.properties`, keystores); package id and version contract (§7) intact
@@ -268,3 +274,9 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   `READ_PHONE_STATE`. Versioning moved from `pubspec.yaml` to
   `android/app/build.gradle.kts` (kept `1.0.0`/13; next Play upload needs
   14+). The mandatory docs rule (§1) was introduced with this update.
+- **2026-12-19 — Unit tests for pure helpers.** `formatBytes`, `intToIp`,
+  `densityBucket`, and the total-cores parsing were extracted to internal
+  top-level functions and covered by JVM tests (JUnit 4, `testImplementation`
+  only — still zero runtime dependencies, APK unchanged in kind). Follow-up
+  fix in the same series: `getMemoryInfo` compile fix + `compilerOptions`
+  DSL. Measured debug APK after the rewrite: ~0.99 MB.

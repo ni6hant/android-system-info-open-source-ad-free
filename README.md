@@ -75,6 +75,7 @@ You need JDK 17+ and the Android SDK (platform 36). No Flutter required.
 
 ```powershell
 cd android
+.\gradlew.bat testDebugUnitTest # unit tests for the formatting helpers
 .\gradlew.bat assembleDebug     # debug APK: app\build\outputs\apk\debug\
 .\gradlew.bat assembleRelease   # release APK
 .\gradlew.bat bundleRelease     # release AAB for the Play Store

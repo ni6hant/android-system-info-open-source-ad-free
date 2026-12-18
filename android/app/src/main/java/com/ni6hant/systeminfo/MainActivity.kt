@@ -234,15 +234,6 @@ class MainActivity : Activity() {
         return "${(resources.getDimensionPixelSize(id) / resources.displayMetrics.density).roundToInt()} dp"
     }
 
-    private fun densityBucket(dpi: Int): String = when {
-        dpi < 140 -> "ldpi"
-        dpi < 200 -> "mdpi"
-        dpi < 280 -> "hdpi"
-        dpi < 400 -> "xhdpi"
-        dpi < 560 -> "xxhdpi"
-        else -> "xxxhdpi"
-    }
-
     // ------------------------------------------------------------------
     // Battery — one-shot read of the sticky ACTION_BATTERY_CHANGED intent
     // ------------------------------------------------------------------
@@ -370,10 +361,10 @@ class MainActivity : Activity() {
 
         // Total cores incl. offline ones: /sys/.../possible is "0-7" for 8 cores.
         info["totalCores"] = try {
-            val possible = File("/sys/devices/system/cpu/possible").readText().trim()
-            val last = possible.split("-").last().toIntOrNull()
-            if (last != null && possible.contains("-")) (last + 1).toString()
-            else info["availableCores"] ?: "Unavailable"
+            parseTotalCores(
+                File("/sys/devices/system/cpu/possible").readText(),
+                info["availableCores"] ?: "Unavailable"
+            )
         } catch (e: Exception) {
             info["availableCores"] ?: "Unavailable"
         }
@@ -419,30 +410,51 @@ class MainActivity : Activity() {
         return info
     }
 
-    // ------------------------------------------------------------------
-    // Formatting helpers
-    // ------------------------------------------------------------------
-
-    /** Bytes → "120.0 GB" (1024-based). */
-    private fun formatBytes(bytes: Long): String {
-        if (bytes <= 0) return "0 B"
-        val units = arrayOf("B", "KB", "MB", "GB", "TB")
-        var value = bytes.toDouble()
-        var unit = 0
-        while (value >= 1024 && unit < units.lastIndex) {
-            value /= 1024
-            unit++
-        }
-        return String.format(Locale.US, "%.1f %s", value, units[unit])
-    }
-
-    /** Android WifiManager ints pack IPv4 little-endian (low byte first). */
-    private fun intToIp(value: Int): String =
-        "${value and 0xFF}.${(value shr 8) and 0xFF}.${(value shr 16) and 0xFF}.${(value shr 24) and 0xFF}"
-
 }
 
 private fun String?.orUnavailable(): String = if (isNullOrEmpty()) "Unavailable" else this
 
 private fun Array<String>?.orUnavailableJoined(): String =
     if (isNullOrEmpty()) "Unavailable" else joinToString(", ")
+
+// ----------------------------------------------------------------------
+// Pure helpers below are internal (not private) so JVM unit tests in the
+// same module can exercise them. They have no Android dependencies.
+// ----------------------------------------------------------------------
+
+/** Bytes → "120.0 GB" (1024-based). */
+internal fun formatBytes(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var unit = 0
+    while (value >= 1024 && unit < units.lastIndex) {
+        value /= 1024
+        unit++
+    }
+    return String.format(Locale.US, "%.1f %s", value, units[unit])
+}
+
+/** Android WifiManager ints pack IPv4 little-endian (low byte first). */
+internal fun intToIp(value: Int): String =
+    "${value and 0xFF}.${(value shr 8) and 0xFF}.${(value shr 16) and 0xFF}.${(value shr 24) and 0xFF}"
+
+internal fun densityBucket(dpi: Int): String = when {
+    dpi < 140 -> "ldpi"
+    dpi < 200 -> "mdpi"
+    dpi < 280 -> "hdpi"
+    dpi < 400 -> "xhdpi"
+    dpi < 560 -> "xxhdpi"
+    else -> "xxxhdpi"
+}
+
+/**
+ * Parses /sys/devices/system/cpu/possible ("0-7" for 8 cores).
+ * Falls back when the format is unexpected (single-core "0", garbage, null).
+ */
+internal fun parseTotalCores(possible: String?, fallback: String): String {
+    val parts = possible?.trim()?.split("-") ?: return fallback
+    if (parts.size != 2) return fallback
+    val last = parts.last().toIntOrNull() ?: return fallback
+    return (last + 1).toString()
+}
