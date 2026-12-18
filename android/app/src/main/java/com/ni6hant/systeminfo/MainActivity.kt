@@ -137,7 +137,7 @@ class MainActivity : Activity() {
     private fun addDeviceSection(container: LinearLayout) {
         val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memory = ActivityManager.MemoryInfo()
-        activityManager.getSystemMemoryInfo(memory)
+        activityManager.getMemoryInfo(memory)
         val stat = StatFs(Environment.getDataDirectory().path)
         val features = packageManager.systemAvailableFeatures
             ?.mapNotNull { it.name }?.sorted()
