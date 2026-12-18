@@ -214,7 +214,8 @@ intent, `/proc`+`/sys` file reads.
 Build: `cd android` then `.\gradlew.bat assembleDebug|assembleRelease|bundleRelease`
 (or open `android/` in Android Studio). Tests: `.\gradlew.bat testDebugUnitTest`
 (JVM unit tests for the pure helpers in `SystemInfoHelpersTest.kt`; no
-instrumented tests). Measured debug APK after the native rewrite: ~0.99 MB.
+instrumented tests). Measured after the native rewrite: debug APK ~0.99 MB,
+signed release APK ~0.19 MB (R8 minify).
 
 ## 9. Migration deltas vs the Flutter implementation (2026-12-19)
 

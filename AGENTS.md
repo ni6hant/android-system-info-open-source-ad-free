@@ -290,3 +290,5 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   `NEARBY_WIFI_DEVICES` (`neverForLocation`) on API 33+ alongside location;
   either grant now unlocks the Wi-Fi detail rows (`wifiAccessGranted()`).
   Denied messaging unchanged.
+- **2026-12-19 — Release verification.** `assembleRelease` (R8 + signing)
+  succeeds; signed release APK measures ~0.19 MB (debug ~0.99 MB).
