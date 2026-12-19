@@ -16,10 +16,14 @@ One Activity, one scrollable column, launch-time snapshot data.
 MainActivity : Activity   (manifest theme @android:style/Theme.Material, label "System Info")
 └── ScrollView
     └── LinearLayout (vertical, 16dp padding)       built in onCreate()
+    ├── Summary box (always visible, 22 headline fields, not collapsible)
+    └── 8 collapsible sections (collapsed by default; header tap toggles,
+        overflow menu Expand/Collapse All, per-section Copy button)
         ├── TextView "Device"  + 40 field rows
         ├── TextView "Display" + 15 field rows      (top-level since the rewrite)
         ├── TextView "Battery" + 7 field rows
         ├── TextView "Network" + 11 field rows      (10 Wi-Fi rows refreshable, §4)
+        ├── TextView "Cellular" + 12 field rows     (10 phone-gated, §5.8)
         ├── TextView "CPU"     + 11 field rows
         ├── TextView "Sensors" + 2 field rows       (count + full list)
         └── TextView "Camera"  + 2 field rows       (count + per-camera lines)
@@ -236,6 +240,33 @@ does, which this app never does). Facing via `cameraFacingLabel`;
 megapixels from `SENSOR_INFO_PIXEL_ARRAY_SIZE`; focal length from
 `LENS_INFO_AVAILABLE_FOCAL_LENGTHS[0]`; flash from `FLASH_INFO_AVAILABLE`.
 
+### 5.8 Cellular — `TelephonyManager` (12 fields, optional phone permission)
+
+Permissionless: Telephony Available (`FEATURE_TELEPHONY`), Telephony Features
+(package features starting `android.hardware.telephony`). The remaining ten
+fields need `READ_PHONE_STATE`, requested only via the section's
+**Grant phone permission for radio details** button (request code 2;
+`refreshCellularFields()` on grant, `Phone permission denied` on denial,
+per-field `Unavailable` on getter failure):
+
+| Label | Source |
+|---|---|
+| Phone Count (SIM Slots) | `TelephonyManager.phoneCount` |
+| Active Subscriptions | `SubscriptionManager.activeSubscriptionInfoCount` |
+| SIM States | per-slot `getSimState(slot)` → `simStateLabel` |
+| Network Operator | `networkOperatorName` |
+| Network Country (ISO) | `networkCountryIso` |
+| Phone Type | `phoneType` → `phoneTypeLabel` (GSM/CDMA/SIP) |
+| Data / Voice Network Technology | `dataNetworkType` / `voiceNetworkType` (API 30+) → `networkTypeLabel` (2G/3G/4G LTE/5G NR…) |
+| Roaming | `isNetworkRoaming` |
+| Serving Cell Band | `allCellInfo` (also needs location): LTE EARFCN+bandwidth / NRARFCN / GSM ARFCN / WCDMA / CDMA |
+
+No identifier APIs (IMEI/serial/number) are called. Full modem band tables
+have no public API; the serving cell is the most specific public signal.
+**Publisher note:** Play requires a Sensitive permissions declaration for
+`READ_PHONE_STATE` in Play Console. Summary-box SIM/Cellular-Tech fields are
+best-effort reads of the same APIs (launch snapshot).
+
 ## 6. Permissions & privacy
 
 App code makes **no network requests** and collects/transmits nothing.
@@ -251,6 +282,7 @@ device MAC), `QUERY_ALL_PACKAGES`, `READ_PHONE_STATE`, `CAMERA`,
 | `ACCESS_FINE_LOCATION` | Dangerous (runtime) | Android requires it to reveal Wi-Fi SSID/BSSID; requested in `onCreate` when ungranted (§4) |
 | `ACCESS_COARSE_LOCATION` | Dangerous (runtime) | Requested alongside fine location |
 | `NEARBY_WIFI_DEVICES` | Dangerous (runtime, API 33+) | Android 13+ alternative path to Wi-Fi SSID/details; declared with `neverForLocation` flag. Either this or fine location unlocks the Wi-Fi rows |
+| `READ_PHONE_STATE` | Dangerous (runtime, **optional**) | Cellular section only, requested from its grant button: SIM slots/states, subscriptions, operator, radio tech, serving band. Never identifiers. **Play Console Sensitive permissions declaration required** |
 | `ACCESS_NETWORK_STATE` | Normal | Read active-network transports |
 | `ACCESS_WIFI_STATE` | Normal | Read Wi-Fi connection/DHCP info |
 | `INTERNET` | Normal | Retained release-build safeguard for local interface enumeration; never used for internet access |

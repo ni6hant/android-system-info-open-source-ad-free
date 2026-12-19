@@ -13,6 +13,14 @@
         android:name="android.permission.NEARBY_WIFI_DEVICES"
         android:usesPermissionFlags="neverForLocation" />
 
+    <!-- Optional runtime permission (Cellular section only, requested from
+         its grant button): SIM slots/state, operator, current radio tech and
+         serving-cell band. Never used for identifiers: this app does not read
+         IMEI, serial, phone number, or Android ID.
+         PUBLISHER NOTE: Play requires a Sensitive permissions declaration
+         for READ_PHONE_STATE in Play Console. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
     <!-- Normal (auto-granted) permissions for reading connection type and
          Wi-Fi details. INTERNET is retained as a safeguard so local network
          interface enumeration works in release builds; the app itself makes

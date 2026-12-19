@@ -35,8 +35,8 @@ exempt. When in doubt, update the docs — stale docs are a bug here.
 Android** app (Kotlin, framework Views only) that displays detailed
 hardware/OS information about the device it runs on: device/build
 identifiers, display metrics, battery, network/Wi-Fi details, and
-CPU/kernel info, sensor and camera inventories — 88 labelled values in
-one scrollable screen (7 sections).
+CPU/kernel info, sensor and camera inventories — 100 labelled values in
+one scrollable screen (Summary box + 8 collapsible sections).
 
 It exists because the author reviews devices (e.g. projectors) and found
 manufacturers sometimes lie about specifications; the app shows the *actual*
@@ -98,6 +98,7 @@ MainActivity : Activity            (platform Theme.Material, label "System Info"
         ├── "Display"  header + rows                           [DisplayMetrics]
         ├── "Battery"  header + rows                           [sticky intent, snapshot]
         ├── "Network"  header + rows                           [Connectivity/WifiManager]
+        ├── "Cellular" header + rows                           [TelephonyManager (optional phone permission)]
         ├── "CPU"      header + rows                           [getCpuInfo(): /proc, /sys]
         ├── "Sensors"  header + rows                           [SensorManager list]
         └── "Camera"   header + rows                           [CameraManager characteristics]
@@ -129,6 +130,9 @@ when the location-permission result arrives.
 | `netmaskFromPrefix` / `broadcastFromIpv4` | CIDR prefix → netmask/broadcast (LinkProperties fallback). Internal + unit-tested. |
 | `formatRefreshRate(s)` / `formatUptime` / `glEsVersionString` | Display/GL/uptime formatting. Internal + unit-tested. |
 | `cameraFacingLabel` / `sensorTypeLabel` | Camera lens facing / sensor type int → label. Internal + unit-tested. |
+| `setSectionExpanded` / `setAllSectionsExpanded` | Toggle one/all section bodies (collapsed by default) + header arrow. |
+| `collectBodyTexts` / `copySection` | Section copy: untagged TextViews under a body → clipboard + toast. |
+| `networkTypeLabel` / `phoneTypeLabel` / `simStateLabel` | Telephony ints → labels (2G/3G/4G/5G, GSM/CDMA/SIP, SIM states). Internal + unit-tested. |
 
 ## 7. Hard invariants & contracts
 
@@ -155,10 +159,12 @@ when the location-permission result arrives.
    flag — the Android 13+ alternative path); `ACCESS_NETWORK_STATE`,
    `ACCESS_WIFI_STATE` (normal, auto-granted — connection type / Wi-Fi
    details); `INTERNET` (normal; retained release-build safeguard for local
-   interface enumeration, **not** used for internet access). Removed vs the
-   Flutter era: `CHANGE_NETWORK_STATE` (was a `connectivity_plus` internal),
-   `READ_PHONE_STATE` (was declared but never used), the telephony hardware
-   feature, and the Flutter engine's `PROCESS_TEXT` queries block.
+   interface enumeration, **not** used for internet access);
+   `READ_PHONE_STATE` (**dangerous**, declared but requested **only** from
+   the Cellular section's grant button — SIM slots/state, operator, radio
+   tech/band; see §7.8 exception). Removed vs the Flutter era:
+   `CHANGE_NETWORK_STATE` (was a `connectivity_plus` internal), the telephony
+   hardware feature, and the Flutter engine's `PROCESS_TEXT` queries block.
 6. **Location flow:** if neither fine location (any version) nor
    `NEARBY_WIFI_DEVICES` (API 33+) is granted, `onCreate` requests
    fine+coarse (+ nearby on API 33+); Wi-Fi rows show
@@ -180,10 +186,14 @@ when the location-permission result arrives.
    permissionless framework APIs (sensor enumeration, camera characteristics,
    battery intent extras, display modes, kernel files). Never add hardware
    identifiers (IMEI/MEID, serial, Android ID, advertising ID, device MAC),
-   `QUERY_ALL_PACKAGES`, `READ_PHONE_STATE`, or `CAMERA`/`RECORD_AUDIO`/
+   `QUERY_ALL_PACKAGES`, or `CAMERA`/`RECORD_AUDIO`/
    contacts-class permissions — the Sensors/Camera sections only *list*
    hardware and never open a sensor stream or camera. Anything
    permission-gated needs a Play declaration review = major update.
+    One deliberate exception: `READ_PHONE_STATE` is declared and requested
+    only from the Cellular section's grant button (request code 2) for
+    SIM/radio details; identifier APIs are still never called, and the
+    publisher must file a Play Console Sensitive permissions declaration.
 9. **Edge-to-edge (targetSdk 35+).** `setDecorFitsSystemWindows(true)` is
    ignored on API 35+, so `onCreate` pads the ScrollView by status bar +
    action bar (top) and navigation bar (bottom) on API 35+ (classic opt-out
@@ -192,7 +202,7 @@ when the location-permission result arrives.
 
 ## 8. Recipes for common changes
 
-**Add a device field:** one `addField(container, "Label", <value>.orUnavailable())`
+**Add a field to a section:** one `addField(body, "Label", <value>.orUnavailable())`
 line in `addDeviceSection`, using the `Build.*` property; guard newer fields
 by `Build.VERSION.SDK_INT` (e.g. `BASE_OS` needs 27) when `minSdk` requires it.
 For sizes use `formatBytes(...)`; for `List<String>`/arrays use
@@ -337,3 +347,13 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   10 refreshable Wi-Fi rows, per-section field counts in ARCHITECTURE §5,
   CPU contract cross-reference now §5.5, test-helper inventory, network
   validation status). No code change in this entry.
+- **2026-12-19 — Collapsible sections, Summary, Cellular (100 fields).**
+  All sections now expand/collapse (collapsed by default, Expand/Collapse in
+  the overflow menu) with per-section Copy buttons; System Features folds
+  internally behind a count line. New always-visible Summary box (headline
+  specs incl. SIM slots/cellular tech, best-effort). New Cellular section:
+  permissionless telephony features plus SIM count/states, subscriptions,
+  operator, phone/radio tech, roaming and serving-cell band behind an
+  optional `READ_PHONE_STATE` grant button (device-verified: Dual SIM,
+  2 active/Ready, operator, GSM/EDGE). §7.8 guardrail amended accordingly —
+  publisher must file the Play Sensitive permissions declaration.

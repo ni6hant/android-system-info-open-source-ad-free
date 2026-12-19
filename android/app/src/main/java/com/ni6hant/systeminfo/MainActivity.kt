@@ -5,6 +5,8 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -24,11 +26,23 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
+import android.telephony.CellInfo
+import android.telephony.CellInfoCdma
+import android.telephony.CellInfoGsm
+import android.telephony.CellInfoLte
+import android.telephony.CellInfoNr
+import android.telephony.CellInfoWcdma
+import android.telephony.CellIdentityNr
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.hardware.display.DisplayManager
 import android.view.Display
+import android.view.Menu
+import android.view.View
 import android.widget.TextView
+import android.widget.Toast
 import java.io.File
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -54,7 +68,25 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_LOCATION = 1
+        private const val REQUEST_PHONE = 2
+        private const val MENU_EXPAND_ALL = 101
+        private const val MENU_COLLAPSE_ALL = 102
+        private const val MENU_SETTINGS = 103
+        private const val MENU_EXPORT = 104
     }
+
+    private data class Section(val title: String, val header: TextView, val body: LinearLayout)
+
+    // Collapsible sections in display order (all collapsed by default).
+    private val sections = mutableListOf<Section>()
+
+    // Always-visible Summary box: dynamic fields keyed for timer refresh.
+    private val summaryViews = mutableMapOf<String, Pair<String, TextView>>()
+    private var summaryBody: LinearLayout? = null
+
+    // Cellular detail views (READ_PHONE_STATE-gated), refreshed on grant.
+    private val cellularFields = mutableMapOf<String, Pair<String, TextView>>()
+    private var phoneGrantButton: TextView? = null
 
     // Wi-Fi detail views awaiting a location-permission decision,
     // keyed ssid/bssid/ipv4/ipv6/gateway/subnet/broadcast.
@@ -94,10 +126,12 @@ class MainActivity : Activity() {
         scrollView.addView(container)
         setContentView(scrollView)
 
+        addSummarySection(container)
         addDeviceSection(container)
         addDisplaySection(container)
         addBatterySection(container)
         addNetworkSection(container)
+        addCellularSection(container)
         addCpuSection(container)
         addSensorsSection(container)
         addCameraSection(container)
@@ -123,7 +157,10 @@ class MainActivity : Activity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_LOCATION) refreshWifiFields()
+        when (requestCode) {
+            REQUEST_LOCATION -> refreshWifiFields()
+            REQUEST_PHONE -> refreshCellularFields()
+        }
     }
 
     // ------------------------------------------------------------------
@@ -133,14 +170,76 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
-    private fun addSection(container: LinearLayout, title: String) {
-        container.addView(TextView(this).apply {
-            text = title
+    /**
+     * Creates a collapsible section: header row (tap title to expand/collapse,
+     * Copy button copies the section) + body (GONE by default). Returns body;
+     * fields are added to it.
+     */
+    private fun addSection(container: LinearLayout, title: String): LinearLayout {
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val header = TextView(this).apply {
+            text = "$title  ▸"
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(129, 199, 132))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            isClickable = true
+        }
+        val section = Section(title, header, body)
+        header.setOnClickListener { setSectionExpanded(section, body.visibility != View.VISIBLE) }
+        val copyButton = TextView(this).apply {
+            text = "Copy"
+            textSize = 13f
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            isClickable = true
+            setOnClickListener { copySection(section.title, body) }
+        }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(24), 0, dp(8))
-        })
+            addView(header)
+            addView(copyButton)
+        }
+        sections += section
+        container.addView(headerRow)
+        container.addView(body)
+        return body
+    }
+
+    private fun setSectionExpanded(section: Section, expanded: Boolean) {
+        section.body.visibility = if (expanded) View.VISIBLE else View.GONE
+        section.header.text = if (expanded) "${section.title}  ▾" else "${section.title}  ▸"
+    }
+
+    private fun setAllSectionsExpanded(expanded: Boolean) {
+        sections.forEach { setSectionExpanded(it, expanded) }
+    }
+
+    /** Every untagged, non-blank TextView text under [root], in view order. */
+    private fun collectBodyTexts(root: View, out: MutableList<String> = mutableListOf()): MutableList<String> {
+        if (root is TextView && root.tag != "btn" && !root.text.isNullOrEmpty()) out += root.text.toString()
+        if (root is android.view.ViewGroup) {
+            for (i in 0 until root.childCount) collectBodyTexts(root.getChildAt(i), out)
+        }
+        return out
+    }
+
+    private fun copySection(title: String, body: View) {
+        val text = collectBodyTexts(body).joinToString("\n")
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("$title section", text))
+        Toast.makeText(this, "Copied $title section", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(0, MENU_EXPAND_ALL, 0, "Expand All")
+            .setOnMenuItemClickListener { setAllSectionsExpanded(true); true }
+        menu.add(0, MENU_COLLAPSE_ALL, 0, "Collapse All")
+            .setOnMenuItemClickListener { setAllSectionsExpanded(false); true }
+        return true
     }
 
     private fun addField(container: LinearLayout, label: String, value: String): TextView {
@@ -168,6 +267,171 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------
+    // Summary — always-visible box with the headline specs (not collapsible).
+    // Dynamic values (available RAM, disk free, battery health, refresh rate)
+    // are registered in summaryViews and refreshed by the settings timer.
+    // ------------------------------------------------------------------
+
+    private fun addSummaryField(key: String, label: String, value: String): TextView {
+        val view = addField(summaryBody!!, label, value)
+        summaryViews[key] = label to view
+        return view
+    }
+
+    private fun setSummaryField(key: String, value: String) {
+        summaryViews[key]?.let { (label, view) -> view.text = "$label: $value" }
+    }
+
+    private fun addSummarySection(container: LinearLayout) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        summaryBody = box
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        headerRow.addView(TextView(this).apply {
+            text = "Summary"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(129, 199, 132))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        headerRow.addView(TextView(this).apply {
+            text = "Copy"
+            textSize = 13f
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            isClickable = true
+            setOnClickListener { copySection("Summary", box) }
+        })
+        container.addView(headerRow)
+        container.addView(box)
+
+        val dm = resources.displayMetrics
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memory = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memory)
+        val stat = StatFs(Environment.getDataDirectory().path)
+        val memInfo = try {
+            parseMemInfo(File("/proc/meminfo").readText())
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        val display = (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
+            .getDisplay(Display.DEFAULT_DISPLAY)
+        val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val health = if (batteryIntent == null) "Unknown"
+            else batteryHealthLabel(batteryIntent.getIntExtra(BatteryManager.EXTRA_HEALTH, -1))
+        val diagonalIn = if (dm.xdpi > 0 && dm.ydpi > 0) {
+            val w = dm.widthPixels / dm.xdpi
+            val h = dm.heightPixels / dm.ydpi
+            kotlin.math.sqrt((w * w + h * h).toDouble())
+        } else {
+            0.0
+        }
+
+        addField(box, "Android Version", Build.VERSION.RELEASE.orUnavailable())
+        addField(box, "Brand", Build.BRAND.orUnavailable())
+        addField(box, "Model", Build.MODEL.orUnavailable())
+        addField(
+            box, "Name",
+            Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME).orUnavailable()
+        )
+        addField(box, "Physical RAM Size", formatBytes(memory.totalMem))
+        addSummaryField("availRam", "Available RAM", formatBytes(memory.availMem))
+        addField(box, "Swap Total", memInfo["SwapTotal"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
+        addField(box, "Swap Free", memInfo["SwapFree"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
+        addSummaryField("diskFree", "Free Disk Size", formatBytes(stat.availableBytes))
+        addField(box, "Total Disk Size", formatBytes(stat.totalBytes))
+        addField(box, "Physical Resolution", "${dm.widthPixels} x ${dm.heightPixels} px")
+        addSummaryField("refresh", "Refresh Rate", refreshSummaryValue(display))
+        addField(
+            box, "HDR Max Luminance",
+            if (Build.VERSION.SDK_INT >= 26) {
+                display?.hdrCapabilities?.desiredMaxLuminance?.let { "${it.toInt()} nits" } ?: "Unavailable"
+            } else {
+                "Unavailable"
+            }
+        )
+        addField(
+            box, "Screen Diagonal",
+            if (diagonalIn > 0) String.format(Locale.US, "%.2f in", diagonalIn) else "Unavailable"
+        )
+        addSummaryField("batteryHealth", "Battery Health", health)
+        addField(box, "Architecture", Build.SUPPORTED_ABIS.orUnavailableJoined())
+        addField(box, "Cameras", cameraSummaryValue())
+        addField(box, "Gyroscope", sensorAvailable(Sensor.TYPE_GYROSCOPE))
+        addField(box, "Proximity Sensor", sensorAvailable(Sensor.TYPE_PROXIMITY))
+        addField(box, "Accelerometer", sensorAvailable(Sensor.TYPE_ACCELEROMETER))
+        addField(box, "SIM Slots", simSlotsSummary())
+        addField(box, "Cellular Tech", cellularTechSummary())
+    }
+
+    private fun refreshSummaryValue(display: Display?): String {
+        if (display == null) return "Unavailable"
+        val supported = formatRefreshRates(
+            display.supportedModes.map { m -> m.refreshRate }.toFloatArray()
+        )
+        return "${formatRefreshRate(display.refreshRate)} (supported: $supported)"
+    }
+
+    private fun sensorAvailable(type: Int): String {
+        val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        return if (sm.getDefaultSensor(type) != null) "Yes" else "No"
+    }
+
+    private fun cameraSummaryValue(): String {
+        return try {
+            val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val ids = cm.cameraIdList.toList()
+            if (ids.isEmpty()) {
+                "None"
+            } else {
+                ids.joinToString("; ") { id ->
+                    try {
+                        val chars = cm.getCameraCharacteristics(id)
+                        val facing = cameraFacingLabel(chars.get(CameraCharacteristics.LENS_FACING) ?: -1)
+                        val mp = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.let { size ->
+                            String.format(Locale.US, "%.1f MP", size.width * size.height / 1_000_000.0)
+                        }
+                        "#$id: $facing" + if (mp != null) " $mp" else ""
+                    } catch (e: Exception) {
+                        "#$id Unavailable"
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            "Unavailable"
+        }
+    }
+
+    private fun simSlotsSummary(): String {
+        val tm = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+        val count = try {
+            tm.phoneCount
+        } catch (e: Exception) {
+            return "Unavailable"
+        }
+        if (count <= 0) return "Unavailable"
+        val active = try {
+            val sm = getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
+            sm.activeSubscriptionInfoCount
+        } catch (e: Exception) {
+            null
+        }
+        val kind = if (count >= 2) "Dual SIM" else "Single SIM"
+        return if (active != null) "$kind ($count slots, $active active)" else "$kind ($count slots)"
+    }
+
+    private fun cellularTechSummary(): String {
+        val tm = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+        return try {
+            if (Build.VERSION.SDK_INT >= 30) networkTypeLabel(tm.dataNetworkType) else "Unavailable"
+        } catch (e: Exception) {
+            "Unavailable"
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Device — android.os.Build framework fields + ActivityManager/RAM/disk
     // ------------------------------------------------------------------
 
@@ -184,63 +448,84 @@ class MainActivity : Activity() {
         val features = packageManager.systemAvailableFeatures
             ?.mapNotNull { it.name }?.sorted()
 
-        addSection(container, "Device")
-        addField(container, "Android Version", Build.VERSION.RELEASE.orUnavailable())
-        addField(container, "API Level", Build.VERSION.SDK_INT.toString())
+        val body = addSection(container, "Device")
+        addField(body, "Android Version", Build.VERSION.RELEASE.orUnavailable())
+        addField(body, "API Level", Build.VERSION.SDK_INT.toString())
         addField(
-            container, "BaseOS",
+            body, "BaseOS",
             if (Build.VERSION.SDK_INT >= 27) Build.VERSION.BASE_OS.orUnavailable() else "Unavailable"
         )
-        addField(container, "Board", Build.BOARD.orUnavailable())
-        addField(container, "Bootloader", Build.BOOTLOADER.orUnavailable())
-        addField(container, "Brand", Build.BRAND.orUnavailable())
-        addField(container, "Code Name", Build.VERSION.CODENAME.orUnavailable())
-        addField(container, "CPU Architecture", Build.SUPPORTED_ABIS.orUnavailableJoined())
-        addField(container, "Device", Build.DEVICE.orUnavailable())
-        addField(container, "Display", Build.DISPLAY.orUnavailable())
-        addField(container, "Fingerprint", Build.FINGERPRINT.orUnavailable())
-        addField(container, "Hardware", Build.HARDWARE.orUnavailable())
-        addField(container, "Host", Build.HOST.orUnavailable())
-        addField(container, "ID", Build.ID.orUnavailable())
-        addField(container, "Incremental", Build.VERSION.INCREMENTAL.orUnavailable())
-        addField(container, "Is Low Ram Device", activityManager.isLowRamDevice.toString())
-        addField(container, "Is Physical Device?", isPhysicalDevice().toString())
-        addField(container, "Manufacturer", Build.MANUFACTURER.orUnavailable())
-        addField(container, "Model", Build.MODEL.orUnavailable())
-        addField(container, "Product", Build.PRODUCT.orUnavailable())
+        addField(body, "Board", Build.BOARD.orUnavailable())
+        addField(body, "Bootloader", Build.BOOTLOADER.orUnavailable())
+        addField(body, "Brand", Build.BRAND.orUnavailable())
+        addField(body, "Code Name", Build.VERSION.CODENAME.orUnavailable())
+        addField(body, "CPU Architecture", Build.SUPPORTED_ABIS.orUnavailableJoined())
+        addField(body, "Device", Build.DEVICE.orUnavailable())
+        addField(body, "Display", Build.DISPLAY.orUnavailable())
+        addField(body, "Fingerprint", Build.FINGERPRINT.orUnavailable())
+        addField(body, "Hardware", Build.HARDWARE.orUnavailable())
+        addField(body, "Host", Build.HOST.orUnavailable())
+        addField(body, "ID", Build.ID.orUnavailable())
+        addField(body, "Incremental", Build.VERSION.INCREMENTAL.orUnavailable())
+        addField(body, "Is Low Ram Device", activityManager.isLowRamDevice.toString())
+        addField(body, "Is Physical Device?", isPhysicalDevice().toString())
+        addField(body, "Manufacturer", Build.MANUFACTURER.orUnavailable())
+        addField(body, "Model", Build.MODEL.orUnavailable())
+        addField(body, "Product", Build.PRODUCT.orUnavailable())
         addField(
-            container, "Name",
+            body, "Name",
             Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME).orUnavailable()
         )
-        addField(container, "Supported 32 Bit Abis", Build.SUPPORTED_32_BIT_ABIS.orUnavailableJoined())
-        addField(container, "Supported 64 Bit Abis", Build.SUPPORTED_64_BIT_ABIS.orUnavailableJoined())
-        addField(container, "Preview SDK", Build.VERSION.PREVIEW_SDK_INT.toString())
-        addField(container, "Available RAM Size", formatBytes(memory.availMem))
-        addField(container, "Physical RAM Size", formatBytes(memory.totalMem))
-        addField(container, "MemAvailable", memInfo["MemAvailable"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
-        addField(container, "Swap Total", memInfo["SwapTotal"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
-        addField(container, "Swap Free", memInfo["SwapFree"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
-        addField(container, "Security Patch", Build.VERSION.SECURITY_PATCH.orUnavailable())
-        addField(container, "Free Disk Size", formatBytes(stat.availableBytes))
-        addField(container, "Total Disk Size", formatBytes(stat.totalBytes))
+        addField(body, "Supported 32 Bit Abis", Build.SUPPORTED_32_BIT_ABIS.orUnavailableJoined())
+        addField(body, "Supported 64 Bit Abis", Build.SUPPORTED_64_BIT_ABIS.orUnavailableJoined())
+        addField(body, "Preview SDK", Build.VERSION.PREVIEW_SDK_INT.toString())
+        addField(body, "Available RAM Size", formatBytes(memory.availMem))
+        addField(body, "Physical RAM Size", formatBytes(memory.totalMem))
+        addField(body, "MemAvailable", memInfo["MemAvailable"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
+        addField(body, "Swap Total", memInfo["SwapTotal"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
+        addField(body, "Swap Free", memInfo["SwapFree"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
+        addField(body, "Security Patch", Build.VERSION.SECURITY_PATCH.orUnavailable())
+        addField(body, "Free Disk Size", formatBytes(stat.availableBytes))
+        addField(body, "Total Disk Size", formatBytes(stat.totalBytes))
+        run {
+            // Internal collapse: 100+ noisy feature strings stay folded
+            // behind a count line until tapped.
+            val fullText = if (features.isNullOrEmpty()) null else features.joinToString("\n")
+            val featuresView = if (fullText == null) {
+                addField(body, "System Features", "Unavailable")
+            } else {
+                addField(body, "System Features", "${features!!.size} items — tap to show")
+            }
+            if (fullText != null) {
+                var expanded = false
+                // Selectable text swallows taps (cursor placement); disable it
+                // on this row so the click toggle actually fires.
+                featuresView.setTextIsSelectable(false)
+                featuresView.isClickable = true
+                featuresView.setOnClickListener {
+                    expanded = !expanded
+                    featuresView.text = if (expanded) {
+                        "System Features: ${features!!.size} items — tap to hide\n$fullText"
+                    } else {
+                        "System Features: ${features!!.size} items — tap to show"
+                    }
+                }
+            }
+        }
+        addField(body, "Tags", Build.TAGS.orUnavailable())
+        addField(body, "Type", Build.TYPE.orUnavailable())
+        addField(body, "Kernel Version", System.getProperty("os.version").orUnavailable())
         addField(
-            container, "System Features",
-            if (features.isNullOrEmpty()) "Unavailable" else features.joinToString("\n")
-        )
-        addField(container, "Tags", Build.TAGS.orUnavailable())
-        addField(container, "Type", Build.TYPE.orUnavailable())
-        addField(container, "Kernel Version", System.getProperty("os.version").orUnavailable())
-        addField(
-            container, "Build Time",
+            body, "Build Time",
             if (Build.TIME > 0) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(Build.TIME)) else "Unavailable"
         )
-        addField(container, "Build User", Build.USER.orUnavailable())
+        addField(body, "Build User", Build.USER.orUnavailable())
         addField(
-            container, "VM Runtime",
+            body, "VM Runtime",
             listOfNotNull(System.getProperty("java.vm.name"), System.getProperty("java.vm.version"))
                 .joinToString(" ").ifEmpty { "Unavailable" }
         )
-        addField(container, "Uptime", formatUptime(SystemClock.uptimeMillis()))
+        addField(body, "Uptime", formatUptime(SystemClock.uptimeMillis()))
     }
 
     /** Heuristic emulator check, mirroring the old device_info_plus logic. */
@@ -273,34 +558,34 @@ class MainActivity : Activity() {
         } else {
             0.0
         }
-        addSection(container, "Display")
+        val body = addSection(container, "Display")
         addField(
-            container, "Logical Resolution",
+            body, "Logical Resolution",
             "${(dm.widthPixels / dm.density).roundToInt()} x ${(dm.heightPixels / dm.density).roundToInt()} dp"
         )
-        addField(container, "Physical Resolution", "${dm.widthPixels} x ${dm.heightPixels} px")
-        addField(container, "Pixel Ratio", String.format(Locale.US, "%.2f", dm.density) + "x")
-        addField(container, "Density", "${densityBucket(dm.densityDpi)} (${dm.densityDpi} dpi)")
-        addField(container, "Status Bar Height", dimenDp("status_bar_height"))
-        addField(container, "Bottom Inset", dimenDp("navigation_bar_height"))
+        addField(body, "Physical Resolution", "${dm.widthPixels} x ${dm.heightPixels} px")
+        addField(body, "Pixel Ratio", String.format(Locale.US, "%.2f", dm.density) + "x")
+        addField(body, "Density", "${densityBucket(dm.densityDpi)} (${dm.densityDpi} dpi)")
+        addField(body, "Status Bar Height", dimenDp("status_bar_height"))
+        addField(body, "Bottom Inset", dimenDp("navigation_bar_height"))
         addField(
-            container, "Orientation",
+            body, "Orientation",
             when (cfg.orientation) {
                 Configuration.ORIENTATION_LANDSCAPE -> "Landscape"
                 Configuration.ORIENTATION_PORTRAIT -> "Portrait"
                 else -> "Undefined"
             }
         )
-        addField(container, "Text Scale Factor", String.format(Locale.US, "%.2f", cfg.fontScale))
-        addField(container, "Display Name", display?.name.orUnavailable())
-        addField(container, "Refresh Rate", display?.let { formatRefreshRate(it.refreshRate) } ?: "Unavailable")
+        addField(body, "Text Scale Factor", String.format(Locale.US, "%.2f", cfg.fontScale))
+        addField(body, "Display Name", display?.name.orUnavailable())
+        addField(body, "Refresh Rate", display?.let { formatRefreshRate(it.refreshRate) } ?: "Unavailable")
         addField(
-            container, "Supported Refresh Rates",
+            body, "Supported Refresh Rates",
             display?.let { formatRefreshRates(it.supportedModes.map { m -> m.refreshRate }.toFloatArray()) }
                 ?: "Unavailable"
         )
         addField(
-            container, "HDR Supported",
+            body, "HDR Supported",
             if (Build.VERSION.SDK_INT >= 26) {
                 display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty()?.toString() ?: "Unavailable"
             } else {
@@ -308,7 +593,7 @@ class MainActivity : Activity() {
             }
         )
         addField(
-            container, "HDR Max Luminance",
+            body, "HDR Max Luminance",
             if (Build.VERSION.SDK_INT >= 26) {
                 display?.hdrCapabilities?.desiredMaxLuminance?.let { "${it.toInt()} nits" } ?: "Unavailable"
             } else {
@@ -316,11 +601,11 @@ class MainActivity : Activity() {
             }
         )
         addField(
-            container, "Screen Diagonal",
+            body, "Screen Diagonal",
             if (diagonalIn > 0) String.format(Locale.US, "%.2f in", diagonalIn) else "Unavailable"
         )
         addField(
-            container, "OpenGL ES Version",
+            body, "OpenGL ES Version",
             glEsVersionString(
                 (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
                     .deviceConfigurationInfo.reqGlEsVersion
@@ -345,22 +630,22 @@ class MainActivity : Activity() {
         val scale = extraInt(BatteryManager.EXTRA_SCALE, -1)
         val tempTenths = extraInt(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
         val voltage = extraInt(BatteryManager.EXTRA_VOLTAGE, -1)
-        addSection(container, "Battery")
-        addField(container, "Level", if (level >= 0 && scale > 0) "${level * 100 / scale}%" else "Unknown")
-        addField(container, "State", batteryStatusLabel(extraInt(BatteryManager.EXTRA_STATUS, -1)))
+        val body = addSection(container, "Battery")
+        addField(body, "Level", if (level >= 0 && scale > 0) "${level * 100 / scale}%" else "Unknown")
+        addField(body, "State", batteryStatusLabel(extraInt(BatteryManager.EXTRA_STATUS, -1)))
         addField(
-            container, "Health",
+            body, "Health",
             if (intent == null) "Unknown" else batteryHealthLabel(extraInt(BatteryManager.EXTRA_HEALTH, -1))
         )
         addField(
-            container, "Temperature",
+            body, "Temperature",
             if (tempTenths == Int.MIN_VALUE) "Unavailable"
             else String.format(Locale.US, "%.1f °C", tempTenths / 10.0)
         )
-        addField(container, "Voltage", if (voltage > 0) "$voltage mV" else "Unavailable")
-        addField(container, "Technology", intent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orUnavailable())
+        addField(body, "Voltage", if (voltage > 0) "$voltage mV" else "Unavailable")
+        addField(body, "Technology", intent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orUnavailable())
         addField(
-            container, "Plugged",
+            body, "Plugged",
             if (intent == null) "Unavailable" else pluggedLabel(extraInt(BatteryManager.EXTRA_PLUGGED, 0))
         )
     }
@@ -383,22 +668,169 @@ class MainActivity : Activity() {
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) transports += "bluetooth"
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transports += "vpn"
         }
-        addSection(container, "Network")
+        val body = addSection(container, "Network")
         addField(
-            container, "Connection Type",
+            body, "Connection Type",
             if (caps == null) "none" else transports.joinToString(", ").ifEmpty { "unknown" }
         )
-        addWifiField(container, "ssid", "WiFi Name (SSID)")
-        addWifiField(container, "bssid", "WiFi BSSID")
-        addWifiField(container, "ipv4", "IPv4 Address")
-        addWifiField(container, "ipv6", "IPv6 Address")
-        addWifiField(container, "gateway", "Gateway")
-        addWifiField(container, "subnet", "Subnet Mask")
-        addWifiField(container, "broadcast", "Wifi Broadcast")
-        addWifiField(container, "linkspeed", "Link Speed")
-        addWifiField(container, "frequency", "WiFi Frequency")
-        addWifiField(container, "rssi", "Signal Strength (RSSI)")
+        addWifiField(body, "ssid", "WiFi Name (SSID)")
+        addWifiField(body, "bssid", "WiFi BSSID")
+        addWifiField(body, "ipv4", "IPv4 Address")
+        addWifiField(body, "ipv6", "IPv6 Address")
+        addWifiField(body, "gateway", "Gateway")
+        addWifiField(body, "subnet", "Subnet Mask")
+        addWifiField(body, "broadcast", "Wifi Broadcast")
+        addWifiField(body, "linkspeed", "Link Speed")
+        addWifiField(body, "frequency", "WiFi Frequency")
+        addWifiField(body, "rssi", "Signal Strength (RSSI)")
         refreshWifiFields()
+    }
+
+    // ------------------------------------------------------------------
+    // Cellular — TelephonyManager SIM/radio details. Two fields are
+    // permissionless (feature presence); the rest need READ_PHONE_STATE,
+    // requested only from this section's grant button. Every gated getter
+    // is individually guarded: without the grant (or on locked-down ROMs)
+    // fields degrade to "Phone permission denied" / "Unavailable", never
+    // a crash. No identifier APIs (IMEI/serial/number) are ever called.
+    // ------------------------------------------------------------------
+
+    private fun addCellularField(container: LinearLayout, key: String, label: String) {
+        val view = addField(container, label, "…")
+        cellularFields[key] = label to view
+    }
+
+    private fun setCellularField(key: String, value: String) {
+        cellularFields[key]?.let { (label, view) -> view.text = "$label: $value" }
+    }
+
+    private fun addCellularSection(container: LinearLayout) {
+        val body = addSection(container, "Cellular")
+        val telephonyFeatures = packageManager.systemAvailableFeatures
+            ?.mapNotNull { it.name }
+            ?.filter { it.startsWith("android.hardware.telephony") }
+            ?.sorted()
+        addField(
+            body, "Telephony Available",
+            if (packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) "Yes" else "No"
+        )
+        addField(
+            body, "Telephony Features",
+            if (telephonyFeatures.isNullOrEmpty()) "Unavailable" else telephonyFeatures.joinToString(", ")
+        )
+        addCellularField(body, "phoneCount", "Phone Count (SIM Slots)")
+        addCellularField(body, "activeSubs", "Active Subscriptions")
+        addCellularField(body, "simStates", "SIM States")
+        addCellularField(body, "operator", "Network Operator")
+        addCellularField(body, "countryIso", "Network Country (ISO)")
+        addCellularField(body, "phoneType", "Phone Type")
+        addCellularField(body, "dataNetwork", "Data Network Technology")
+        addCellularField(body, "voiceNetwork", "Voice Network Technology")
+        addCellularField(body, "roaming", "Roaming")
+        addCellularField(body, "servingBand", "Serving Cell Band")
+
+        phoneGrantButton = TextView(this).apply {
+            text = "Grant phone permission for radio details"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(129, 199, 132))
+            setPadding(0, dp(8), 0, dp(6))
+            isClickable = true
+            setOnClickListener {
+                requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), REQUEST_PHONE)
+            }
+        }
+        body.addView(phoneGrantButton)
+        refreshCellularFields()
+    }
+
+    private fun refreshCellularFields() {
+        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+            cellularFields.keys.forEach { setCellularField(it, "Phone permission denied") }
+            phoneGrantButton?.visibility = View.VISIBLE
+            return
+        }
+        phoneGrantButton?.visibility = View.GONE
+        val tm = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+        fun safe(block: () -> String): String = try {
+            block()
+        } catch (e: Exception) {
+            "Unavailable"
+        }
+        setCellularField("phoneCount", safe { tm.phoneCount.toString() })
+        setCellularField("activeSubs", safe {
+            val sm = getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
+            sm.activeSubscriptionInfoCount.toString()
+        })
+        setCellularField("simStates", safe {
+            val count = try {
+                tm.phoneCount
+            } catch (e: Exception) {
+                1
+            }
+            if (count <= 0) {
+                "Unavailable"
+            } else {
+                (0 until count).joinToString(", ") { slot ->
+                    val state = try {
+                        tm.getSimState(slot)
+                    } catch (e: Exception) {
+                        -1
+                    }
+                    "SIM${slot + 1}: ${simStateLabel(state)}"
+                }
+            }
+        })
+        setCellularField("operator", safe { tm.networkOperatorName.orUnavailable() })
+        setCellularField("countryIso", safe { tm.networkCountryIso.orUnavailable() })
+        setCellularField("phoneType", safe { phoneTypeLabel(tm.phoneType) })
+        setCellularField("dataNetwork", safe {
+            if (Build.VERSION.SDK_INT >= 30) networkTypeLabel(tm.dataNetworkType) else "Unavailable"
+        })
+        setCellularField("voiceNetwork", safe {
+            if (Build.VERSION.SDK_INT >= 30) networkTypeLabel(tm.voiceNetworkType) else "Unavailable"
+        })
+        setCellularField("roaming", safe { tm.isNetworkRoaming.toString() })
+        setCellularField("servingBand", servingBandValue(tm))
+    }
+
+    private fun servingBandValue(tm: TelephonyManager): String {
+        if (!wifiAccessGranted()) return "Unavailable (needs location)"
+        return try {
+            val infos: List<CellInfo>? = tm.allCellInfo
+            val cell = infos?.firstOrNull { it.isRegistered } ?: infos?.firstOrNull() ?: return "Unavailable"
+            when (cell) {
+                is CellInfoLte -> {
+                    // No getBand() on CellIdentityLte; band derives from EARFCN.
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        val id = cell.cellIdentity
+                        "LTE (EARFCN ${id.earfcn}, ${id.bandwidth / 1000} MHz)"
+                    } else {
+                        "LTE connected"
+                    }
+                }
+                is CellInfoNr -> {
+                    val id = cell.cellIdentity as? CellIdentityNr
+                    if (id != null && Build.VERSION.SDK_INT >= 30) {
+                        "5G NR (NRARFCN ${id.nrarfcn})"
+                    } else {
+                        "5G NR connected"
+                    }
+                }
+                is CellInfoWcdma -> "WCDMA connected"
+                is CellInfoGsm -> {
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        "GSM (ARFCN ${cell.cellIdentity.arfcn})"
+                    } else {
+                        "GSM connected"
+                    }
+                }
+                is CellInfoCdma -> "CDMA connected"
+                else -> "Connected"
+            }
+        } catch (e: Exception) {
+            "Unavailable"
+        }
     }
 
     @Suppress("DEPRECATION") // WifiManager connection/DHCP accessors (no lighter public API)
@@ -497,19 +929,19 @@ class MainActivity : Activity() {
 
     private fun addCpuSection(container: LinearLayout) {
         val cpu = getCpuInfo()
-        addSection(container, "CPU")
-        addField(container, "Available Cores", cpu["availableCores"] ?: "Unavailable")
-        addField(container, "Total Cores", cpu["totalCores"] ?: "Unavailable")
-        addField(container, "Max Frequency", cpu["maxFrequency"] ?: "Unavailable")
-        addField(container, "Min Frequency", cpu["minFrequency"] ?: "Unavailable")
-        addField(container, "Governor", cpu["governor"] ?: "Unavailable")
-        addField(container, "Hardware", cpu["hardware"] ?: "Unavailable")
-        addField(container, "CPU Features", cpu["features"] ?: "Unavailable")
-        addField(container, "Model Name", cpu["modelName"] ?: "Unavailable")
-        addField(container, "Kernel Architecture", cpu["kernelArchitecture"] ?: "Unavailable")
-        addField(container, "BogoMIPS", cpu["bogoMips"] ?: "Unavailable")
+        val body = addSection(container, "CPU")
+        addField(body, "Available Cores", cpu["availableCores"] ?: "Unavailable")
+        addField(body, "Total Cores", cpu["totalCores"] ?: "Unavailable")
+        addField(body, "Max Frequency", cpu["maxFrequency"] ?: "Unavailable")
+        addField(body, "Min Frequency", cpu["minFrequency"] ?: "Unavailable")
+        addField(body, "Governor", cpu["governor"] ?: "Unavailable")
+        addField(body, "Hardware", cpu["hardware"] ?: "Unavailable")
+        addField(body, "CPU Features", cpu["features"] ?: "Unavailable")
+        addField(body, "Model Name", cpu["modelName"] ?: "Unavailable")
+        addField(body, "Kernel Architecture", cpu["kernelArchitecture"] ?: "Unavailable")
+        addField(body, "BogoMIPS", cpu["bogoMips"] ?: "Unavailable")
         addField(
-            container, "Per-Core Max Frequencies",
+            body, "Per-Core Max Frequencies",
             perCoreFrequencies(
                 cpu["totalCores"]?.toIntOrNull() ?: cpu["availableCores"]?.toIntOrNull() ?: 0
             )
@@ -536,10 +968,10 @@ class MainActivity : Activity() {
     private fun addSensorsSection(container: LinearLayout) {
         val sensors = (getSystemService(Context.SENSOR_SERVICE) as SensorManager)
             .getSensorList(Sensor.TYPE_ALL)
-        addSection(container, "Sensors")
-        addField(container, "Sensor Count", sensors.size.toString())
+        val body = addSection(container, "Sensors")
+        addField(body, "Sensor Count", sensors.size.toString())
         addField(
-            container, "Sensors",
+            body, "Sensors",
             if (sensors.isEmpty()) "Unavailable"
             else sensors.joinToString("\n") { s -> "${s.name.trim()} (${s.vendor.trim()}) [${sensorTypeLabel(s.type)}]" }
         )
@@ -558,10 +990,10 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             emptyList()
         }
-        addSection(container, "Camera")
-        addField(container, "Camera Count", ids.size.toString())
+        val body = addSection(container, "Camera")
+        addField(body, "Camera Count", ids.size.toString())
         addField(
-            container, "Cameras",
+            body, "Cameras",
             if (ids.isEmpty()) "Unavailable" else ids.joinToString("\n") { id -> cameraLine(cm, id) }
         )
     }
@@ -701,6 +1133,45 @@ internal fun parseTotalCores(possible: String?, fallback: String): String {
     if (parts.size != 2) return fallback
     val last = parts.last().toIntOrNull() ?: return fallback
     return (last + 1).toString()
+}
+
+/** TelephonyManager network type ints → display label (0=UNKNOWN 1=GPRS 2=EDGE 3=UMTS 10=HSPA 13=LTE 19=LTE_CA 20=NR). */
+internal fun networkTypeLabel(type: Int): String = when (type) {
+    1 -> "2G GPRS"
+    2 -> "2G EDGE"
+    16 -> "2G GSM"
+    3 -> "3G UMTS"
+    8, 9, 10, 15 -> "3G HSPA"
+    13 -> "4G LTE"
+    19 -> "4G LTE (CA)"
+    20 -> "5G NR"
+    18 -> "WLAN"
+    0 -> "Unknown"
+    else -> "type $type"
+}
+
+/** TelephonyManager phone type ints → label (0=NONE 1=GSM 2=CDMA 3=SIP). */
+internal fun phoneTypeLabel(type: Int): String = when (type) {
+    1 -> "GSM"
+    2 -> "CDMA"
+    3 -> "SIP"
+    0 -> "None"
+    else -> "type $type"
+}
+
+/** TelephonyManager SIM state ints → label. */
+internal fun simStateLabel(state: Int): String = when (state) {
+    0 -> "Unknown"
+    1 -> "Absent"
+    2 -> "PIN required"
+    3 -> "PUK required"
+    4 -> "Network locked"
+    5 -> "Ready"
+    6 -> "Not ready"
+    10 -> "Card IO error"
+    11 -> "Card restricted"
+    12 -> "Loaded"
+    else -> "state $state"
 }
 
 internal fun batteryStatusLabel(status: Int): String = when (status) {

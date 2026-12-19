@@ -213,6 +213,30 @@ class SystemInfoHelpersTest {
     }
 
     @Test
+    fun `cellular labels map telephony ints`() {
+        assertEquals("5G NR", networkTypeLabel(20))
+        assertEquals("4G LTE", networkTypeLabel(13))
+        assertEquals("4G LTE (CA)", networkTypeLabel(19))
+        assertEquals("3G HSPA", networkTypeLabel(10))
+        assertEquals("2G EDGE", networkTypeLabel(2))
+        assertEquals("Unknown", networkTypeLabel(0))
+        assertEquals("type 99", networkTypeLabel(99))
+
+        assertEquals("GSM", phoneTypeLabel(1))
+        assertEquals("CDMA", phoneTypeLabel(2))
+        assertEquals("SIP", phoneTypeLabel(3))
+        assertEquals("None", phoneTypeLabel(0))
+        assertEquals("type 9", phoneTypeLabel(9))
+
+        assertEquals("Ready", simStateLabel(5))
+        assertEquals("Absent", simStateLabel(1))
+        assertEquals("PIN required", simStateLabel(2))
+        assertEquals("Loaded", simStateLabel(12))
+        assertEquals("Unknown", simStateLabel(0))
+        assertEquals("state 42", simStateLabel(42))
+    }
+
+    @Test
     fun `formatRefreshRates dedupes and sorts numerically`() {
         assertEquals("60 Hz, 90 Hz, 120 Hz", formatRefreshRates(floatArrayOf(120f, 60f, 120f, 90f)))
         assertEquals("120 Hz", formatRefreshRates(floatArrayOf(120.00001f, 120f)))

@@ -3,15 +3,16 @@
 **Open-source, ad-free, no payments, and completely offline.**
 
 System Info shows the real specifications of the Android device you are
-holding — 88 values in one simple screen. No ads, no
+holding — 100 values in one simple screen. No ads, no
 paywalls, no nagging popups, no privacy-invasive permissions, no account,
 no tracking. Just open it and know your device.
 
 > **Native rewrite (2026-12-19):** the app was rebuilt from Flutter into a
 > tiny native Android app — a single Kotlin `Activity`, framework APIs only,
 > zero third-party dependencies. It shows the same system information as
-> before — expanded after on-device testing to 88 fields in 7 sections
-> (sensors and cameras included). The one deliberate trade-off for being as
+> before — expanded after on-device testing to 100 fields in 8 sections
+> plus an always-visible Summary box (sensors and cameras included). The
+> one deliberate trade-off for being as
 > small as possible: the
 > old per-field explanation popups are gone. Everything else — offline,
 > ad-free, honest raw values — is unchanged.
@@ -41,7 +42,10 @@ That goal shapes the details you will notice:
 
 ## What it shows
 
-One scrollable screen, seven sections:
+One scrollable screen. A **Summary** box at the top always shows the
+headline specs; the eight sections below it start collapsed — tap a
+section title (or use *Expand All* in the ⋮ menu) to open it, and each
+section has a **Copy** button:
 
 | Section | What's inside |
 |---|---|
@@ -49,6 +53,7 @@ One scrollable screen, seven sections:
 | **Display** | Logical resolution (dp), physical resolution (px), pixel ratio & density bucket, status-bar and bottom-inset sizes, orientation, your text-scale setting, display name, current & supported refresh rates, HDR support and peak luminance, screen diagonal, OpenGL ES version |
 | **Battery** | Charge level (%), charging state, health, temperature, voltage, battery technology, plugged source (AC/USB/wireless) — read when the app opens |
 | **Network** | Connection type (Wi-Fi/mobile/VPN…), Wi-Fi name (SSID), BSSID, IPv4/IPv6 addresses, gateway, subnet mask, broadcast address, link speed, Wi-Fi frequency, signal strength (RSSI) |
+| **Cellular** | SIM slots & states (single/dual SIM), active subscriptions, network operator, phone type, current data/voice radio technology (2G/3G/4G/5G), roaming, serving-cell band/frequency — the radio fields ask for an optional *Phone* permission via a button in the section; without it they show *Phone permission denied* |
 | **CPU** | Available vs total cores, min/max frequency (overall and per-core), CPU governor, hardware platform, supported CPU features, kernel architecture, BogoMIPS — read directly from the Linux kernel (`/proc`, `/sys`). Some of these are blocked by Android on many devices and will show *Unavailable* |
 | **Sensors** | How many sensors the device has, and every one of them by name, vendor and type (accelerometer, gyroscope, light, proximity, pedometer…) |
 | **Camera** | How many cameras, and for each: facing (back/front), megapixels, focal length, flash availability |
@@ -75,6 +80,11 @@ asks for a small, specific set:
   to read connection type and Wi-Fi details.
 - **Internet** — declared so Android lets the app enumerate your local
   network interfaces in release builds. The app never accesses the internet.
+- **Phone permission (optional, Cellular section only)** — tap *Grant phone
+  permission for radio details* in the Cellular section if you want SIM
+  slot/state, operator and current radio/band info. It is never requested
+  at launch, and the app never reads IMEI, serial, your phone number, or
+  Android ID with it.
 - **Sensor & camera listings need no permission at all.** The app lists the
   device's sensors and camera *characteristics* (facing, megapixels, focal
   length) without ever opening a sensor stream or the camera itself, so no
