@@ -111,6 +111,9 @@ re-reads battery fields, connection type, Wi-Fi rows, cellular rows, uptime,
 and Summary dynamics (RAM/swap/storage capacity bars, battery health,
 refresh rate). Sensor Data streams are event-driven separately (§5.9) and unaffected.
 Saving interval restarts the timer; changing theme recreates the Activity.
+The keep-running checkbox carries a battery-usage warning, and *saving with
+it newly checked* requires confirming a warning dialog (“increase battery
+usage by a lot”) before the preference is applied.
 `AppsActivity` applies the same theme pref.
 
 ### 4.2 Export (overflow menu → Export as…)

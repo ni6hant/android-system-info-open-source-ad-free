@@ -210,7 +210,8 @@ when the location-permission result arrives.
    hide behind the action bar. Do not remove the padding block.
 10. **Settings, refresh timer & export.** Prefs (`settings`): `theme`
     (`system`/`dark`/`light`, default system), `keep_running` (default
-    false), `refresh_minutes` (default 1, clamped 1–10). Theme applies via
+    false; turning it on shows a battery-usage warning confirmation),
+    `refresh_minutes` (default 1, clamped 1–10). Theme applies via
     `setTheme(themeResFor(...))` before `setContentView`; status-bar icon
     appearance must be set **after** `setContentView` (`insetsController`
     is null before the decor view exists — crash seen on device). The timer
@@ -403,3 +404,6 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   numbers retained (`X used of Y (Z% used · W free)`); Device section keeps
   the exact text fields. Bars refresh with the settings timer;
   `capacityPercent` is unit-tested.
+- **2026-12-19 — Battery warning on keep-running.** The Settings dialog
+  shows a warning under the keep-running checkbox, and turning it on
+  requires confirming a battery-usage warning dialog before saving.

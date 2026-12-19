@@ -47,7 +47,9 @@ One scrollable screen. A **Summary** box at the top always shows the
 headline specs; the nine sections below it start collapsed — tap a
 section title (or use *Expand All* in the ⋮ menu) to open it, and each
 section has a **Copy** button. The ⋮ menu also has **Settings** (theme:
-system/dark/light; keep-running-in-background; how often dynamic values
+system/dark/light; keep-running-in-background — with a battery warning:
+this increases battery usage a lot, especially with live sensors on, and
+turning it on asks you to confirm; how often dynamic values
 re-check, 1–10 minutes — 1 by default) and **Export as…** (Markdown, XML,
 Text, CSV or PDF of everything on screen, saved to
 `Downloads/SystemInfoExports`). In the Summary, RAM (green), Swap (amber)

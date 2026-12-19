@@ -396,24 +396,46 @@ class MainActivity : Activity() {
             setPadding(0, dp(12), 0, 0)
         }
         layout.addView(keepCheck)
+        layout.addView(TextView(this).apply {
+            text = "⚠ Warning: keeping the app running in the background will " +
+                "increase battery usage by a lot, especially with live sensors on."
+            textSize = 13f
+            setTextColor(Color.rgb(230, 81, 0))
+            setPadding(dp(4), dp(4), 0, 0)
+        })
 
         AlertDialog.Builder(this)
             .setTitle("Settings")
             .setView(layout)
             .setPositiveButton("Save") { _, _ ->
-                val newTheme = themeButtons.firstOrNull { it.isChecked }?.tag as? String ?: "system"
-                val newInterval = intervalButtons.firstOrNull { it.isChecked }?.tag as? Int ?: refreshMinutes
-                keepRunningInBackground = keepCheck.isChecked
-                val themeChanged = newTheme != currentTheme
-                prefs.edit()
-                    .putString("theme", newTheme)
-                    .putBoolean("keep_running", keepRunningInBackground)
-                    .putInt("refresh_minutes", newInterval)
-                    .apply()
-                refreshMinutes = newInterval.coerceIn(1, 10)
-                refreshHandler.removeCallbacks(refreshRunnable)
-                refreshHandler.postDelayed(refreshRunnable, refreshMinutes * 60_000L)
-                if (themeChanged) recreate()
+                fun applySettings() {
+                    val newTheme = themeButtons.firstOrNull { it.isChecked }?.tag as? String ?: "system"
+                    val newInterval = intervalButtons.firstOrNull { it.isChecked }?.tag as? Int ?: refreshMinutes
+                    keepRunningInBackground = keepCheck.isChecked
+                    val themeChanged = newTheme != currentTheme
+                    prefs.edit()
+                        .putString("theme", newTheme)
+                        .putBoolean("keep_running", keepRunningInBackground)
+                        .putInt("refresh_minutes", newInterval)
+                        .apply()
+                    refreshMinutes = newInterval.coerceIn(1, 10)
+                    refreshHandler.removeCallbacks(refreshRunnable)
+                    refreshHandler.postDelayed(refreshRunnable, refreshMinutes * 60_000L)
+                    if (themeChanged) recreate()
+                }
+                if (keepCheck.isChecked && !keepRunningInBackground) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Warning")
+                        .setMessage(
+                            "Keeping System Info running in the background will increase " +
+                                "battery usage by a lot, especially while live sensors are on. Continue?"
+                        )
+                        .setPositiveButton("Continue") { _, _ -> applySettings() }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                } else {
+                    applySettings()
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()
