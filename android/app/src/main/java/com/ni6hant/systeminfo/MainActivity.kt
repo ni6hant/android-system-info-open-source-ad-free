@@ -8,6 +8,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.ConnectivityManager
@@ -18,14 +22,20 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.widget.TextView
 import java.io.File
+import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.NetworkInterface
 import java.util.Collections
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -58,13 +68,39 @@ class MainActivity : Activity() {
             val pad = dp(16)
             setPadding(pad, pad, pad, pad)
         }
-        setContentView(ScrollView(this).apply { addView(container) })
+        // TargetSdk 35+ enforces edge-to-edge: the content starts behind the
+        // action bar (first rows clipped, seen on device) and the opt-out
+        // setDecorFitsSystemWindows(true) is ignored there. On API 35+ pad the
+        // ScrollView itself by status bar + action bar (top) and navigation
+        // bar (bottom); on API 30-34 the classic opt-out still works.
+        val scrollView = ScrollView(this)
+        if (Build.VERSION.SDK_INT >= 35) {
+            fun dimenPx(name: String): Int {
+                val id = resources.getIdentifier(name, "dimen", "android")
+                return if (id == 0) 0 else resources.getDimensionPixelSize(id)
+            }
+            val ta = theme.obtainStyledAttributes(intArrayOf(android.R.attr.actionBarSize))
+            val actionBarPx = ta.getDimensionPixelSize(0, 0)
+            ta.recycle()
+            scrollView.setPadding(
+                0,
+                dimenPx("status_bar_height") + actionBarPx,
+                0,
+                dimenPx("navigation_bar_height")
+            )
+        } else if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(true)
+        }
+        scrollView.addView(container)
+        setContentView(scrollView)
 
         addDeviceSection(container)
         addDisplaySection(container)
         addBatterySection(container)
         addNetworkSection(container)
         addCpuSection(container)
+        addSensorsSection(container)
+        addCameraSection(container)
 
         // Android gates Wi-Fi SSID/BSSID behind location permission (or,
         // on Android 13+, NEARBY_WIFI_DEVICES). The Network section already
@@ -140,6 +176,11 @@ class MainActivity : Activity() {
         val memory = ActivityManager.MemoryInfo()
         activityManager.getMemoryInfo(memory)
         val stat = StatFs(Environment.getDataDirectory().path)
+        val memInfo = try {
+            parseMemInfo(File("/proc/meminfo").readText())
+        } catch (e: Exception) {
+            emptyMap()
+        }
         val features = packageManager.systemAvailableFeatures
             ?.mapNotNull { it.name }?.sorted()
 
@@ -176,6 +217,9 @@ class MainActivity : Activity() {
         addField(container, "Preview SDK", Build.VERSION.PREVIEW_SDK_INT.toString())
         addField(container, "Available RAM Size", formatBytes(memory.availMem))
         addField(container, "Physical RAM Size", formatBytes(memory.totalMem))
+        addField(container, "MemAvailable", memInfo["MemAvailable"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
+        addField(container, "Swap Total", memInfo["SwapTotal"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
+        addField(container, "Swap Free", memInfo["SwapFree"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
         addField(container, "Security Patch", Build.VERSION.SECURITY_PATCH.orUnavailable())
         addField(container, "Free Disk Size", formatBytes(stat.availableBytes))
         addField(container, "Total Disk Size", formatBytes(stat.totalBytes))
@@ -185,6 +229,18 @@ class MainActivity : Activity() {
         )
         addField(container, "Tags", Build.TAGS.orUnavailable())
         addField(container, "Type", Build.TYPE.orUnavailable())
+        addField(container, "Kernel Version", System.getProperty("os.version").orUnavailable())
+        addField(
+            container, "Build Time",
+            if (Build.TIME > 0) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(Build.TIME)) else "Unavailable"
+        )
+        addField(container, "Build User", Build.USER.orUnavailable())
+        addField(
+            container, "VM Runtime",
+            listOfNotNull(System.getProperty("java.vm.name"), System.getProperty("java.vm.version"))
+                .joinToString(" ").ifEmpty { "Unavailable" }
+        )
+        addField(container, "Uptime", formatUptime(SystemClock.uptimeMillis()))
     }
 
     /** Heuristic emulator check, mirroring the old device_info_plus logic. */
@@ -208,6 +264,15 @@ class MainActivity : Activity() {
     private fun addDisplaySection(container: LinearLayout) {
         val dm = resources.displayMetrics
         val cfg = resources.configuration
+        val display = (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
+            .getDisplay(Display.DEFAULT_DISPLAY)
+        val diagonalIn = if (dm.xdpi > 0 && dm.ydpi > 0) {
+            val w = dm.widthPixels / dm.xdpi
+            val h = dm.heightPixels / dm.ydpi
+            kotlin.math.sqrt((w * w + h * h).toDouble())
+        } else {
+            0.0
+        }
         addSection(container, "Display")
         addField(
             container, "Logical Resolution",
@@ -227,6 +292,40 @@ class MainActivity : Activity() {
             }
         )
         addField(container, "Text Scale Factor", String.format(Locale.US, "%.2f", cfg.fontScale))
+        addField(container, "Display Name", display?.name.orUnavailable())
+        addField(container, "Refresh Rate", display?.let { formatRefreshRate(it.refreshRate) } ?: "Unavailable")
+        addField(
+            container, "Supported Refresh Rates",
+            display?.let { formatRefreshRates(it.supportedModes.map { m -> m.refreshRate }.toFloatArray()) }
+                ?: "Unavailable"
+        )
+        addField(
+            container, "HDR Supported",
+            if (Build.VERSION.SDK_INT >= 26) {
+                display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty()?.toString() ?: "Unavailable"
+            } else {
+                "Unavailable"
+            }
+        )
+        addField(
+            container, "HDR Max Luminance",
+            if (Build.VERSION.SDK_INT >= 26) {
+                display?.hdrCapabilities?.desiredMaxLuminance?.let { "${it.toInt()} nits" } ?: "Unavailable"
+            } else {
+                "Unavailable"
+            }
+        )
+        addField(
+            container, "Screen Diagonal",
+            if (diagonalIn > 0) String.format(Locale.US, "%.2f in", diagonalIn) else "Unavailable"
+        )
+        addField(
+            container, "OpenGL ES Version",
+            glEsVersionString(
+                (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+                    .deviceConfigurationInfo.reqGlEsVersion
+            )
+        )
     }
 
     private fun dimenDp(name: String): String {
@@ -241,18 +340,29 @@ class MainActivity : Activity() {
 
     private fun addBatterySection(container: LinearLayout) {
         val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-        val state = when (intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
-            BatteryManager.BATTERY_STATUS_CHARGING -> "charging"
-            BatteryManager.BATTERY_STATUS_DISCHARGING -> "discharging"
-            BatteryManager.BATTERY_STATUS_FULL -> "full"
-            BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "connectedNotCharging"
-            else -> "unknown"
-        }
+        fun extraInt(name: String, default: Int): Int = intent?.getIntExtra(name, default) ?: default
+        val level = extraInt(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = extraInt(BatteryManager.EXTRA_SCALE, -1)
+        val tempTenths = extraInt(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        val voltage = extraInt(BatteryManager.EXTRA_VOLTAGE, -1)
         addSection(container, "Battery")
         addField(container, "Level", if (level >= 0 && scale > 0) "${level * 100 / scale}%" else "Unknown")
-        addField(container, "State", state)
+        addField(container, "State", batteryStatusLabel(extraInt(BatteryManager.EXTRA_STATUS, -1)))
+        addField(
+            container, "Health",
+            if (intent == null) "Unknown" else batteryHealthLabel(extraInt(BatteryManager.EXTRA_HEALTH, -1))
+        )
+        addField(
+            container, "Temperature",
+            if (tempTenths == Int.MIN_VALUE) "Unavailable"
+            else String.format(Locale.US, "%.1f °C", tempTenths / 10.0)
+        )
+        addField(container, "Voltage", if (voltage > 0) "$voltage mV" else "Unavailable")
+        addField(container, "Technology", intent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orUnavailable())
+        addField(
+            container, "Plugged",
+            if (intent == null) "Unavailable" else pluggedLabel(extraInt(BatteryManager.EXTRA_PLUGGED, 0))
+        )
     }
 
     // ------------------------------------------------------------------
@@ -285,6 +395,9 @@ class MainActivity : Activity() {
         addWifiField(container, "gateway", "Gateway")
         addWifiField(container, "subnet", "Subnet Mask")
         addWifiField(container, "broadcast", "Wifi Broadcast")
+        addWifiField(container, "linkspeed", "Link Speed")
+        addWifiField(container, "frequency", "WiFi Frequency")
+        addWifiField(container, "rssi", "Signal Strength (RSSI)")
         refreshWifiFields()
     }
 
@@ -304,29 +417,59 @@ class MainActivity : Activity() {
         val ipv4 = info.ipAddress
         val dhcp = wifi.dhcpInfo
         val gateway = dhcp?.gateway ?: 0
-        val netmask = dhcp?.netmask ?: 0
+        val dhcpNetmask = dhcp?.netmask ?: 0
+        // dhcpInfo.netmask returns 0 on modern Android (seen on device);
+        // fall back to the active network's prefix length from LinkProperties.
+        val prefix = findIpv4PrefixLength()
+        val subnet = if (dhcpNetmask != 0) intToIp(dhcpNetmask) else netmaskFromPrefix(prefix)
+        val broadcast = when {
+            ipv4 == 0 -> "Unavailable"
+            dhcpNetmask != 0 -> intToIp(ipv4 or dhcpNetmask.inv())
+            else -> broadcastFromIpv4(intToIp(ipv4), prefix)
+        }
         setWifiField("ssid", ssid)
         setWifiField("bssid", info.bssid.orUnavailable())
         setWifiField("ipv4", if (ipv4 == 0) "Unavailable" else intToIp(ipv4))
         setWifiField("ipv6", findIpv6())
         setWifiField("gateway", if (gateway == 0) "Unavailable" else intToIp(gateway))
-        setWifiField("subnet", if (netmask == 0) "Unavailable" else intToIp(netmask))
-        setWifiField(
-            "broadcast",
-            if (ipv4 == 0 || netmask == 0) "Unavailable" else intToIp(ipv4 or netmask.inv())
-        )
+        setWifiField("subnet", subnet)
+        setWifiField("broadcast", broadcast)
+        setWifiField("linkspeed", if (info.linkSpeed > 0) "${info.linkSpeed} Mbps" else "Unavailable")
+        setWifiField("frequency", if (info.frequency > 0) "${info.frequency} MHz" else "Unavailable")
+        setWifiField("rssi", if (info.rssi <= -127) "Unavailable" else "${info.rssi} dBm")
+    }
+
+    /** Prefix length of the active network's IPv4 link address, or -1. */
+    private fun findIpv4PrefixLength(): Int {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val props = cm.activeNetwork?.let { cm.getLinkProperties(it) } ?: return -1
+            for (link in props.linkAddresses) {
+                if (link.address is Inet4Address) return link.prefixLength
+            }
+        } catch (e: Exception) {
+            // Locked-down devices can throw; callers fall back to Unavailable.
+        }
+        return -1
     }
 
     private fun findIpv6(): String {
         try {
             val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
+            var linkLocal: String? = null
             for (iface in interfaces.filter { it.name.startsWith("wlan") }) {
                 for (addr in Collections.list(iface.inetAddresses)) {
-                    if (addr is Inet6Address) {
-                        return addr.hostAddress?.substringBefore('%') ?: "Unavailable"
+                    if (addr is Inet6Address && !addr.isLoopbackAddress) {
+                        val text = addr.hostAddress?.substringBefore('%')
+                        if (!text.isNullOrEmpty()) {
+                            // Prefer a global address over the fe80:: link-local one.
+                            if (!addr.isLinkLocalAddress) return text
+                            if (linkLocal == null) linkLocal = text
+                        }
                     }
                 }
             }
+            return linkLocal ?: "Unavailable"
         } catch (e: Exception) {
             // Enumeration can throw on locked-down devices; fall through.
         }
@@ -362,6 +505,85 @@ class MainActivity : Activity() {
         addField(container, "Governor", cpu["governor"] ?: "Unavailable")
         addField(container, "Hardware", cpu["hardware"] ?: "Unavailable")
         addField(container, "CPU Features", cpu["features"] ?: "Unavailable")
+        addField(container, "Model Name", cpu["modelName"] ?: "Unavailable")
+        addField(container, "Kernel Architecture", cpu["kernelArchitecture"] ?: "Unavailable")
+        addField(container, "BogoMIPS", cpu["bogoMips"] ?: "Unavailable")
+        addField(
+            container, "Per-Core Max Frequencies",
+            perCoreFrequencies(
+                cpu["totalCores"]?.toIntOrNull() ?: cpu["availableCores"]?.toIntOrNull() ?: 0
+            )
+        )
+    }
+
+    /** cpuN cpuinfo_max_freq per core (big.LITTLE clusters differ). */
+    private fun perCoreFrequencies(cores: Int): String {
+        if (cores <= 0) return "Unavailable"
+        return (0 until cores).joinToString("\n") { i ->
+            val mhz = try {
+                File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq").readText().trim().toLong() / 1000
+            } catch (e: Exception) {
+                null
+            }
+            if (mhz != null) "cpu$i: ${mhz} MHz" else "cpu$i: Unavailable"
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Sensors — SensorManager enumeration. No permission required.
+    // ------------------------------------------------------------------
+
+    private fun addSensorsSection(container: LinearLayout) {
+        val sensors = (getSystemService(Context.SENSOR_SERVICE) as SensorManager)
+            .getSensorList(Sensor.TYPE_ALL)
+        addSection(container, "Sensors")
+        addField(container, "Sensor Count", sensors.size.toString())
+        addField(
+            container, "Sensors",
+            if (sensors.isEmpty()) "Unavailable"
+            else sensors.joinToString("\n") { s -> "${s.name.trim()} (${s.vendor.trim()}) [${sensorTypeLabel(s.type)}]" }
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Camera — CameraManager characteristics enumeration. Listing cameras
+    // and reading characteristics needs no CAMERA permission (only opening
+    // a camera does); each camera degrades to Unavailable on failure.
+    // ------------------------------------------------------------------
+
+    private fun addCameraSection(container: LinearLayout) {
+        val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val ids = try {
+            cm.cameraIdList.toList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+        addSection(container, "Camera")
+        addField(container, "Camera Count", ids.size.toString())
+        addField(
+            container, "Cameras",
+            if (ids.isEmpty()) "Unavailable" else ids.joinToString("\n") { id -> cameraLine(cm, id) }
+        )
+    }
+
+    private fun cameraLine(cm: CameraManager, id: String): String {
+        return try {
+            val chars = cm.getCameraCharacteristics(id)
+            val parts = mutableListOf(
+                cameraFacingLabel(chars.get(CameraCharacteristics.LENS_FACING) ?: -1)
+            )
+            chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.let { size ->
+                parts += String.format(Locale.US, "%.1f MP", size.width * size.height / 1_000_000.0)
+            }
+            chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                ?.firstOrNull()?.let { focal ->
+                    parts += String.format(Locale.US, "%.1f mm", focal.toDouble())
+                }
+            if (chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true) parts += "flash"
+            "#$id: ${parts.joinToString(", ")}"
+        } catch (e: Exception) {
+            "#$id: Unavailable"
+        }
     }
 
     private fun getCpuInfo(): Map<String, String> {
@@ -418,6 +640,17 @@ class MainActivity : Activity() {
             "Unavailable"
         }
 
+        try {
+            val cpuInfoText = File("/proc/cpuinfo").readText()
+            info["modelName"] = cpuInfoValue(cpuInfoText, "model name")
+            info["kernelArchitecture"] = cpuInfoValue(cpuInfoText, "CPU architecture")
+            info["bogoMips"] = cpuInfoValue(cpuInfoText, "BogoMIPS")
+        } catch (e: Exception) {
+            info["modelName"] = "Unavailable"
+            info["kernelArchitecture"] = "Unavailable"
+            info["bogoMips"] = "Unavailable"
+        }
+
         return info
     }
 
@@ -468,4 +701,133 @@ internal fun parseTotalCores(possible: String?, fallback: String): String {
     if (parts.size != 2) return fallback
     val last = parts.last().toIntOrNull() ?: return fallback
     return (last + 1).toString()
+}
+
+internal fun batteryStatusLabel(status: Int): String = when (status) {
+    BatteryManager.BATTERY_STATUS_CHARGING -> "charging"
+    BatteryManager.BATTERY_STATUS_DISCHARGING -> "discharging"
+    BatteryManager.BATTERY_STATUS_FULL -> "full"
+    BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "connectedNotCharging"
+    else -> "unknown"
+}
+
+internal fun batteryHealthLabel(health: Int): String = when (health) {
+    BatteryManager.BATTERY_HEALTH_GOOD -> "good"
+    BatteryManager.BATTERY_HEALTH_OVERHEAT -> "overheat"
+    BatteryManager.BATTERY_HEALTH_DEAD -> "dead"
+    BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "over voltage"
+    BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "unspecified failure"
+    BatteryManager.BATTERY_HEALTH_COLD -> "cold"
+    else -> "unknown"
+}
+
+internal fun pluggedLabel(plugged: Int): String {
+    val parts = mutableListOf<String>()
+    if (plugged and BatteryManager.BATTERY_PLUGGED_AC != 0) parts += "AC"
+    if (plugged and BatteryManager.BATTERY_PLUGGED_USB != 0) parts += "USB"
+    if (plugged and BatteryManager.BATTERY_PLUGGED_WIRELESS != 0) parts += "Wireless"
+    if (plugged and BatteryManager.BATTERY_PLUGGED_DOCK != 0) parts += "Dock"
+    return if (parts.isEmpty()) "Not plugged" else parts.joinToString(", ")
+}
+
+/** Milliseconds → "01:01:01", or "1d 01:01:01" past a day. Negatives clamp to 0. */
+internal fun formatUptime(millis: Long): String {
+    var totalSeconds = millis.coerceAtLeast(0) / 1000
+    val days = totalSeconds / 86400
+    totalSeconds %= 86400
+    val clock = String.format(
+        Locale.US, "%02d:%02d:%02d",
+        totalSeconds / 3600, (totalSeconds % 3600) / 60, totalSeconds % 60
+    )
+    return if (days > 0) "${days}d $clock" else clock
+}
+
+/** Packed OpenGL ES version int (major in high 16 bits) → "3.2"; 0 → Unavailable. */
+internal fun glEsVersionString(version: Int): String =
+    if (version == 0) "Unavailable" else "${version shr 16}.${version and 0xFFFF}"
+
+internal fun cameraFacingLabel(facing: Int): String = when (facing) {
+    CameraCharacteristics.LENS_FACING_FRONT -> "Front"
+    CameraCharacteristics.LENS_FACING_BACK -> "Back"
+    CameraCharacteristics.LENS_FACING_EXTERNAL -> "External"
+    else -> "Unknown"
+}
+
+internal fun sensorTypeLabel(type: Int): String = when (type) {
+    Sensor.TYPE_ACCELEROMETER -> "accelerometer"
+    Sensor.TYPE_MAGNETIC_FIELD -> "magnetic field"
+    Sensor.TYPE_ORIENTATION -> "orientation"
+    Sensor.TYPE_GYROSCOPE -> "gyroscope"
+    Sensor.TYPE_LIGHT -> "light"
+    Sensor.TYPE_PRESSURE -> "pressure"
+    Sensor.TYPE_PROXIMITY -> "proximity"
+    Sensor.TYPE_GRAVITY -> "gravity"
+    Sensor.TYPE_LINEAR_ACCELERATION -> "linear acceleration"
+    Sensor.TYPE_ROTATION_VECTOR -> "rotation vector"
+    Sensor.TYPE_RELATIVE_HUMIDITY -> "humidity"
+    Sensor.TYPE_AMBIENT_TEMPERATURE -> "ambient temperature"
+    Sensor.TYPE_STEP_COUNTER -> "step counter"
+    Sensor.TYPE_STEP_DETECTOR -> "step detector"
+    Sensor.TYPE_GYROSCOPE_UNCALIBRATED -> "gyroscope (uncalibrated)"
+    Sensor.TYPE_GAME_ROTATION_VECTOR -> "game rotation vector"
+    Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED -> "magnetic field (uncalibrated)"
+    Sensor.TYPE_ACCELEROMETER_UNCALIBRATED -> "accelerometer (uncalibrated)"
+    else -> "type $type"
+}
+
+/** /proc/meminfo text → key → value (first numeric token; values are kB). */
+internal fun parseMemInfo(text: String): Map<String, Long> {
+    val result = mutableMapOf<String, Long>()
+    for (line in text.lineSequence()) {
+        if (!line.contains(":")) continue
+        val key = line.substringBefore(":").trim()
+        val value = line.substringAfter(":").trim().split(Regex("\\s+")).firstOrNull()?.toLongOrNull()
+        if (key.isNotEmpty() && value != null) result[key] = value
+    }
+    return result
+}
+
+/** First /proc/cpuinfo line starting with [prefix] → text after the colon. */
+internal fun cpuInfoValue(cpuInfoText: String, prefix: String): String {
+    val line = cpuInfoText.lineSequence().firstOrNull { it.startsWith(prefix) } ?: return "Unavailable"
+    return line.substringAfter(":").trim().ifEmpty { "Unavailable" }
+}
+
+/** CIDR prefix length → dotted netmask; out-of-range → "Unavailable". */
+internal fun netmaskFromPrefix(prefix: Int): String {
+    if (prefix !in 0..32) return "Unavailable"
+    return (0..3).joinToString(".") { octet ->
+        val bits = (prefix - octet * 8).coerceIn(0, 8)
+        (256 - (1 shl (8 - bits))).toString()
+    }
+}
+
+/** IPv4 + CIDR prefix → broadcast (all host bits set); invalid input → "Unavailable". */
+internal fun broadcastFromIpv4(ip: String, prefix: Int): String {
+    if (prefix !in 0..32) return "Unavailable"
+    val parts = ip.split(".")
+    if (parts.size != 4) return "Unavailable"
+    val octets = parts.map { it.toIntOrNull() } 
+    if (octets.any { it == null || it !in 0..255 }) return "Unavailable"
+    return octets.mapIndexed { i, octet ->
+        val networkBits = (prefix - i * 8).coerceIn(0, 8)
+        val hostMask = if (networkBits == 8) 0 else (1 shl (8 - networkBits)) - 1
+        (octet!! or hostMask).toString()
+    }.joinToString(".")
+}
+
+/** 120.00001f → "120 Hz"; 59.94f → "59.9 Hz"; non-positive/NaN → "Unavailable". */
+internal fun formatRefreshRate(rate: Float): String {
+    if (rate.isNaN() || rate <= 0f) return "Unavailable"
+    val oneDecimal = String.format(Locale.US, "%.1f", rate)
+    return (if (oneDecimal.endsWith(".0")) oneDecimal.dropLast(2) else oneDecimal) + " Hz"
+}
+
+/** Distinct rates (compared at 0.1 Hz precision), ascending, e.g. "60 Hz, 120 Hz". */
+internal fun formatRefreshRates(rates: FloatArray): String {
+    val tenths = rates.filter { it > 0f && !it.isNaN() }
+        .map { (it * 10).roundToInt() }
+        .distinct().sorted()
+    if (tenths.isEmpty()) return "Unavailable"
+    return tenths.joinToString(", ") { formatRefreshRate(it / 10f) }
 }

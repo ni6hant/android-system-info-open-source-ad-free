@@ -43,11 +43,13 @@ One scrollable screen, five sections:
 
 | Section | What's inside |
 |---|---|
-| **Device** | Android version & API level, brand/model/manufacturer, board, bootloader, fingerprint, build ID/tags/type, supported CPU architectures (ABIs), low-RAM & physical-device flags, RAM and disk sizes (actual usable sizes), security patch date, all system features |
-| **Display** | Logical resolution (dp), physical resolution (px), pixel ratio & density bucket, status-bar and bottom-inset sizes, orientation, your text-scale setting |
-| **Battery** | Charge level (%) and charging state — read when the app opens |
-| **Network** | Connection type (Wi-Fi/mobile/VPN…), Wi-Fi name (SSID), BSSID, IPv4/IPv6 addresses, gateway, subnet mask, broadcast address |
-| **CPU** | Available vs total cores, min/max frequency, CPU governor, hardware platform, supported CPU features — read directly from the Linux kernel (`/proc`, `/sys`). Some of these are blocked by Android on many devices and will show *Unavailable* |
+| **Device** | Android version & API level, brand/model/manufacturer, board, bootloader, fingerprint, build ID/tags/type, supported CPU architectures (ABIs), low-RAM & physical-device flags, RAM/disk/swap sizes (actual usable sizes, incl. `MemAvailable`), kernel version, build time & user, VM runtime, uptime, security patch date, all system features |
+| **Display** | Logical resolution (dp), physical resolution (px), pixel ratio & density bucket, status-bar and bottom-inset sizes, orientation, your text-scale setting, display name, current & supported refresh rates, HDR support and peak luminance, screen diagonal, OpenGL ES version |
+| **Battery** | Charge level (%), charging state, health, temperature, voltage, battery technology, plugged source (AC/USB/wireless) — read when the app opens |
+| **Network** | Connection type (Wi-Fi/mobile/VPN…), Wi-Fi name (SSID), BSSID, IPv4/IPv6 addresses, gateway, subnet mask, broadcast address, link speed, Wi-Fi frequency, signal strength (RSSI) |
+| **CPU** | Available vs total cores, min/max frequency (overall and per-core), CPU governor, hardware platform, supported CPU features, kernel architecture, BogoMIPS — read directly from the Linux kernel (`/proc`, `/sys`). Some of these are blocked by Android on many devices and will show *Unavailable* |
+| **Sensors** | How many sensors the device has, and every one of them by name, vendor and type (accelerometer, gyroscope, light, proximity, pedometer…) |
+| **Camera** | How many cameras, and for each: facing (back/front), megapixels, focal length, flash availability |
 
 Values are long-press selectable, so you can copy specs straight out of the app.
 
@@ -71,6 +73,12 @@ asks for a small, specific set:
   to read connection type and Wi-Fi details.
 - **Internet** — declared so Android lets the app enumerate your local
   network interfaces in release builds. The app never accesses the internet.
+- **Sensor & camera listings need no permission at all.** The app lists the
+  device's sensors and camera *characteristics* (facing, megapixels, focal
+  length) without ever opening a sensor stream or the camera itself, so no
+  `CAMERA` permission is requested. Likewise, no phone-state, contacts, or
+  package-list permissions are used, and the app never reads hardware
+  identifiers (IMEI, serial, Android ID, advertising ID).
 
 ## Building from source
 

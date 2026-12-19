@@ -35,7 +35,8 @@ exempt. When in doubt, update the docs — stale docs are a bug here.
 Android** app (Kotlin, framework Views only) that displays detailed
 hardware/OS information about the device it runs on: device/build
 identifiers, display metrics, battery, network/Wi-Fi details, and
-CPU/kernel info — about 57 labelled values in one scrollable screen.
+CPU/kernel info, sensor and camera inventories — 88 labelled values in
+one scrollable screen (7 sections).
 
 It exists because the author reviews devices (e.g. projectors) and found
 manufacturers sometimes lie about specifications; the app shows the *actual*
@@ -67,7 +68,7 @@ security patch date, …) simply and offline. Full story in [README.md](README.m
 
 | Path | What it is | Edit? |
 |---|---|---|
-| `android/app/src/main/java/com/ni6hant/systeminfo/MainActivity.kt` | **The entire app**: UI construction, all five sections, native CPU reader (`getCpuInfo()`), formatting helpers. | Yes — main work happens here |
+| `android/app/src/main/java/com/ni6hant/systeminfo/MainActivity.kt` | **The entire app**: UI construction, all seven sections, native CPU reader (`getCpuInfo()`), formatting helpers. | Yes — main work happens here |
 | `android/app/src/test/java/com/ni6hant/systeminfo/SystemInfoHelpersTest.kt` | JVM unit tests for the pure helpers (`formatBytes`, `intToIp`, `densityBucket`, `parseTotalCores`). Run `gradlew testDebugUnitTest`. | Yes, when helpers change |
 | `android/app/src/main/AndroidManifest.xml` | Permissions + the single launcher activity. Platform theme only. | Carefully (§7, §8) |
 | `android/app/build.gradle.kts` | App module: versions, signing, minify. **Version source of truth** (`versionCode`/`versionName` in `defaultConfig`). | Yes |
@@ -97,7 +98,9 @@ MainActivity : Activity            (platform Theme.Material, label "System Info"
         ├── "Display"  header + rows                           [DisplayMetrics]
         ├── "Battery"  header + rows                           [sticky intent, snapshot]
         ├── "Network"  header + rows                           [Connectivity/WifiManager]
-        └── "CPU"      header + rows                           [getCpuInfo(): /proc, /sys]
+        ├── "CPU"      header + rows                           [getCpuInfo(): /proc, /sys]
+        ├── "Sensors"  header + rows                           [SensorManager list]
+        └── "Camera"   header + rows                           [CameraManager characteristics]
 ```
 
 Everything is read once at launch (display metrics follow configuration
@@ -121,6 +124,11 @@ when the location-permission result arrives.
 | `dimenDp(name)` | Framework dimen (status/nav bar) by resource lookup → dp string, else `Unavailable`. |
 | `densityBucket(dpi)` | mdpi/hdpi/xhdpi/xxhdpi/xxxhdpi thresholds. |
 | `isPhysicalDevice()` | Heuristic emulator check (see ARCHITECTURE.md). |
+| `batteryStatusLabel` / `batteryHealthLabel` / `pluggedLabel` | Sticky-intent battery enums/bitmask → labels. Internal + unit-tested. |
+| `parseMemInfo` / `cpuInfoValue` / `parseTotalCores` | `/proc/meminfo` and `/proc/cpuinfo` text parsers. Internal + unit-tested. |
+| `netmaskFromPrefix` / `broadcastFromIpv4` | CIDR prefix → netmask/broadcast (LinkProperties fallback). Internal + unit-tested. |
+| `formatRefreshRate(s)` / `formatUptime` / `glEsVersionString` | Display/GL/uptime formatting. Internal + unit-tested. |
+| `cameraFacingLabel` / `sensorTypeLabel` | Camera lens facing / sensor type int → label. Internal + unit-tested. |
 
 ## 7. Hard invariants & contracts
 
@@ -163,10 +171,24 @@ when the location-permission result arrives.
 7. **CPU reader contract (internal now, no platform channel):**
    `getCpuInfo(): Map<String,String>` with keys `availableCores`,
    `totalCores`, `governor`, `maxFrequency`, `minFrequency`, `hardware`,
-   `features` — same keys, sources, and formatting as the Flutter-era Kotlin
+   `features`, `modelName`, `kernelArchitecture`, `bogoMips` — same keys,
+   sources, and formatting as the Flutter-era Kotlin
    code (see ARCHITECTURE.md §7). Per-field failures degrade to
    `"Unavailable"` (SELinux blocks many `/proc`/`/sys` paths on modern
    Android — that is normal, not a bug).
+8. **Play-policy guardrails for new data.** Expansion fields must come from
+   permissionless framework APIs (sensor enumeration, camera characteristics,
+   battery intent extras, display modes, kernel files). Never add hardware
+   identifiers (IMEI/MEID, serial, Android ID, advertising ID, device MAC),
+   `QUERY_ALL_PACKAGES`, `READ_PHONE_STATE`, or `CAMERA`/`RECORD_AUDIO`/
+   contacts-class permissions — the Sensors/Camera sections only *list*
+   hardware and never open a sensor stream or camera. Anything
+   permission-gated needs a Play declaration review = major update.
+9. **Edge-to-edge (targetSdk 35+).** `setDecorFitsSystemWindows(true)` is
+   ignored on API 35+, so `onCreate` pads the ScrollView by status bar +
+   action bar (top) and navigation bar (bottom) on API 35+ (classic opt-out
+   kept for API 30–34). Verified on Android 16: without this the first rows
+   hide behind the action bar. Do not remove the padding block.
 
 ## 8. Recipes for common changes
 
@@ -234,6 +256,12 @@ update ARCHITECTURE.md's permission table. Remember §1: docs in same change.
 9. **Stale-artifact awareness:** `android/build/`, `android/app/build/`,
    `.gradle/`, `.kotlin/` and `android/local.properties` are local/machine
    files (git-ignored). Ignore/avoid editing generated outputs.
+10. **Device-tested baseline (2026-12-19, Xiaomi/Android 16/API 36):**
+    grant + deny permission flows, portrait/landscape, top/bottom layout,
+    and the signed release install all pass. `Model Name` is `Unavailable`
+    on ARM (x86-only `/proc/cpuinfo` field). Network redaction remains
+    device-dependent (§9.1) even though subnet/broadcast now work via the
+    LinkProperties prefix fallback.
 
 ## 10. Build, run, release
 
@@ -292,3 +320,15 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   Denied messaging unchanged.
 - **2026-12-19 — Release verification.** `assembleRelease` (R8 + signing)
   succeeds; signed release APK measures ~0.19 MB (debug ~0.99 MB).
+- **2026-12-19 — On-device expansion (+31 fields, 57 → 88; 5 → 7 sections).**
+  Tested on a real Android 16 device via adb (grant/deny flows, rotation,
+  release install). Fixes: edge-to-edge top clipping on API 35+ (§7.9),
+  Subnet/Broadcast fallback via LinkProperties prefix (dhcp netmask is 0 on
+  modern Android), global-over-link-local IPv6 preference. Additions, all
+  permissionless/Play-safe (§7.8): Device `MemAvailable`/swap (meminfo),
+  kernel version, build time/user, VM runtime, uptime; Display refresh
+  rates, HDR support/luminance, diagonal, GL ES version; Battery health,
+  temperature, voltage, technology, plugged; Network link speed/frequency/
+  RSSI; CPU model name, kernel architecture, BogoMIPS, per-core max
+  frequencies; new Sensors (count + full list) and Camera (count + per-camera
+  facing/MP/focal/flash) sections. 19 JVM unit tests. Release APK ~0.20 MB.

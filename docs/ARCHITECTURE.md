@@ -16,11 +16,13 @@ One Activity, one scrollable column, launch-time snapshot data.
 MainActivity : Activity   (manifest theme @android:style/Theme.Material, label "System Info")
 └── ScrollView
     └── LinearLayout (vertical, 16dp padding)       built in onCreate()
-        ├── TextView "Device"  + 32 field rows
-        ├── TextView "Display" + 8 field rows       (top-level since the rewrite)
-        ├── TextView "Battery" + 2 field rows
-        ├── TextView "Network" + 8 field rows       (7 Wi-Fi rows refreshable, §4)
-        └── TextView "CPU"     + 7 field rows
+        ├── TextView "Device"  + 40 field rows
+        ├── TextView "Display" + 15 field rows      (top-level since the rewrite)
+        ├── TextView "Battery" + 7 field rows
+        ├── TextView "Network" + 11 field rows      (10 Wi-Fi rows refreshable, §4)
+        ├── TextView "CPU"     + 11 field rows
+        ├── TextView "Sensors" + 2 field rows       (count + full list)
+        └── TextView "Camera"  + 2 field rows       (count + per-camera lines)
 ```
 
 `onCreate` builds the UI, populates all sections synchronously from
@@ -51,6 +53,13 @@ No XML layouts, no custom styles/drawables beyond launcher mipmaps.
 | `String?.orUnavailable()` | null/empty → `Unavailable`. Applied to `Build.*` strings, device name, SSID/BSSID. |
 | `Array<String>?.orUnavailableJoined()` | null/empty → `Unavailable`; else `joinToString(", ")`. Used for ABI lists. |
 | `dimenDp(name)` | Framework dimen by `getIdentifier(name,"dimen","android")` → `N dp` (px÷density, rounded); missing → `Unavailable`. |
+| `batteryStatusLabel` / `batteryHealthLabel` / `pluggedLabel` | Sticky-intent status/health enums and plugged bitmask (AC/USB/Wireless/Dock) → labels. Internal, unit-tested. |
+| `formatUptime(Long)` | ms → `01:01:01` or `1d 01:01:01`; negatives clamp to 0. Internal, unit-tested. |
+| `glEsVersionString(Int)` | Packed ES version int → `3.2`; 0 → `Unavailable`. Internal, unit-tested. |
+| `parseMemInfo(String)` / `cpuInfoValue(String,String)` | `/proc/meminfo` → key→kB map; first `/proc/cpuinfo` line with prefix → after-colon text. Internal, unit-tested. |
+| `netmaskFromPrefix(Int)` / `broadcastFromIpv4(String,Int)` | CIDR prefix → dotted netmask / broadcast address; invalid → `Unavailable`. Internal, unit-tested. |
+| `formatRefreshRate(Float)` / `formatRefreshRates(FloatArray)` | `120.00001f` → `120 Hz` (0.1 Hz precision, deduped/sorted). Internal, unit-tested. |
+| `cameraFacingLabel(Int)` / `sensorTypeLabel(Int)` | Lens-facing / sensor-type ints → labels (`type N` fallback). Internal, unit-tested. |
 
 ## 4. Location permission flow (Network section)
 
@@ -103,12 +112,20 @@ except Display (configuration-driven).
 | Preview SDK | `Build.VERSION.PREVIEW_SDK_INT` |
 | Available RAM Size | `ActivityManager.MemoryInfo.availMem` → `formatBytes` |
 | Physical RAM Size | `ActivityManager.MemoryInfo.totalMem` → `formatBytes` |
+| MemAvailable | `/proc/meminfo` `MemAvailable` (kB) → `formatBytes` |
+| Swap Total | `/proc/meminfo` `SwapTotal` (kB) → `formatBytes` |
+| Swap Free | `/proc/meminfo` `SwapFree` (kB) → `formatBytes` |
 | Security Patch | `Build.VERSION.SECURITY_PATCH` |
 | Free Disk Size | `StatFs(Environment.getDataDirectory()).availableBytes` → `formatBytes` |
 | Total Disk Size | `StatFs(...).totalBytes` → `formatBytes` |
 | System Features | `PackageManager.systemAvailableFeatures` names, sorted, joined with newlines (single multiline row) |
 | Tags | `Build.TAGS` |
 | Type | `Build.TYPE` |
+| Kernel Version | `System.getProperty("os.version")` |
+| Build Time | `Build.TIME` formatted `yyyy-MM-dd HH:mm` (`Locale.US`); 0 → `Unavailable` |
+| Build User | `Build.USER` |
+| VM Runtime | `java.vm.name` + `java.vm.version` system properties |
+| Uptime | `SystemClock.uptimeMillis()` → `formatUptime` |
 
 ### 5.2 Display — `DisplayMetrics` + `Configuration` (8 fields, top-level section)
 
@@ -122,6 +139,13 @@ except Display (configuration-driven).
 | Bottom Inset | Framework dimen `navigation_bar_height` → dp (§3) |
 | Orientation | `Configuration.orientation` → Portrait/Landscape/Undefined |
 | Text Scale Factor | `Configuration.fontScale` formatted `%.2f` |
+| Display Name | `Display.name` (default display via `DisplayManager`) |
+| Refresh Rate | `Display.refreshRate` → `formatRefreshRate` |
+| Supported Refresh Rates | `Display.supportedModes` refresh rates → `formatRefreshRates` |
+| HDR Supported | API 26+: `HdrCapabilities.supportedHdrTypes` non-empty; below → `Unavailable` |
+| HDR Max Luminance | API 26+: `HdrCapabilities.desiredMaxLuminance` → `N nits` |
+| Screen Diagonal | `sqrt((w/xdpi)² + (h/ydpi)²)` inches, `%.2f in`; non-positive dpi → `Unavailable` |
+| OpenGL ES Version | `ActivityManager.deviceConfigurationInfo.reqGlEsVersion` → `glEsVersionString` |
 
 ### 5.3 Battery — sticky intent snapshot (2 fields)
 
@@ -130,7 +154,12 @@ except Display (configuration-driven).
 | Label | Source |
 |---|---|
 | Level | `EXTRA_LEVEL × 100 / EXTRA_SCALE` + `%`; `Unknown` if intent/extras missing |
-| State | `EXTRA_STATUS` mapped via `BatteryManager.BATTERY_STATUS_*` → `charging`/`discharging`/`full`/`connectedNotCharging`/`unknown` |
+| State | `EXTRA_STATUS` → `batteryStatusLabel` (`charging`/`discharging`/`full`/`connectedNotCharging`/`unknown`) |
+| Health | `EXTRA_HEALTH` → `batteryHealthLabel`; intent missing → `Unknown` |
+| Temperature | `EXTRA_TEMPERATURE` (tenths °C) → `%.1f °C`; missing sentinel → `Unavailable` |
+| Voltage | `EXTRA_VOLTAGE` → `N mV`; ≤0 → `Unavailable` |
+| Technology | `EXTRA_TECHNOLOGY` (e.g. `Li-poly`) |
+| Plugged | `EXTRA_PLUGGED` bitmask → `pluggedLabel` (`AC, USB, Wireless, Dock` / `Not plugged`) |
 
 ### 5.4 Network — `ConnectivityManager` + `WifiManager` + `NetworkInterface` (8 fields)
 
@@ -140,10 +169,13 @@ except Display (configuration-driven).
 | WiFi Name (SSID) | `WifiManager.connectionInfo.ssid` (quotes trimmed); §4 fallbacks |
 | WiFi BSSID | `connectionInfo.bssid` |
 | IPv4 Address | `connectionInfo.ipAddress` int → `intToIp`; 0 → `Unavailable` |
-| IPv6 Address | First `Inet6Address` on a `wlan*` interface (`NetworkInterface` enumeration), zone id (`%…`) stripped; none → `Unavailable` |
+| IPv6 Address | First **global** `Inet6Address` on a `wlan*` interface, else first link-local (`NetworkInterface` enumeration), zone id stripped; prefers global over `fe80::`. None → `Unavailable` |
 | Gateway | `WifiManager.dhcpInfo.gateway` int → `intToIp`; 0 → `Unavailable` |
-| Subnet Mask | `dhcpInfo.netmask` int → `intToIp`; 0 → `Unavailable` |
-| Wifi Broadcast | Computed: `ipv4 or netmask.inv()` (same int representation); either 0 → `Unavailable` |
+| Subnet Mask | `dhcpInfo.netmask` if non-zero, else `netmaskFromPrefix` of the active network's IPv4 **prefix length** (`LinkProperties`); `dhcpInfo.netmask` is 0 on modern Android (seen on device) |
+| Wifi Broadcast | From DHCP netmask (`ipv4 or ~netmask`) if present, else `broadcastFromIpv4` with the LinkProperties prefix |
+| Link Speed | `WifiInfo.linkSpeed` → `N Mbps`; ≤0 → `Unavailable` |
+| WiFi Frequency | `WifiInfo.frequency` → `N MHz`; ≤0 → `Unavailable` |
+| Signal Strength (RSSI) | `WifiInfo.rssi` → `N dBm`; ≤ −127 → `Unavailable` |
 
 Deprecated-API note: `connectionInfo`/`dhcpInfo` are deprecated since
 API 31 and may return redacted/zero values on newer Android versions
@@ -163,14 +195,45 @@ now a plain internal function (no platform channel):
 | `minFrequency` (Min Frequency) | `/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_min_freq` (kHz) | `N MHz` |
 | `hardware` (Hardware) | `/proc/cpuinfo` `Hardware:` line | text after `:` |
 | `features` (CPU Features) | `/proc/cpuinfo` `Features:`/`flags:` line | text after `:` |
+| `modelName` (Model Name) | `/proc/cpuinfo` `model name:` line (x86; `Unavailable` on ARM) | text after `:` |
+| `kernelArchitecture` (Kernel Architecture) | `/proc/cpuinfo` `CPU architecture:` line | text after `:` |
+| `bogoMips` (BogoMIPS) | `/proc/cpuinfo` `BogoMIPS:` line | text after `:` |
+| Per-Core Max Frequencies | `/sys/devices/system/cpu/cpuN/cpufreq/cpuinfo_max_freq` for every core | multiline `cpuN: M MHz` (big.LITTLE clusters differ) |
 
 Each read is individually guarded; failures → `Unavailable`. Modern SELinux
 policy commonly blocks `/proc/cpuinfo` and parts of `/sys`, so `Unavailable`
 is expected on many devices.
 
+### 5.6 Sensors — `SensorManager` (2 fields, no permission)
+
+| Label | Source |
+|---|---|
+| Sensor Count | `SensorManager.getSensorList(TYPE_ALL).size` |
+| Sensors | One line per sensor: `name (vendor) [type]` (names/vendors trimmed; common types labelled via `sensorTypeLabel`, OEM types show `type N`) |
+
+Enumeration only — no sensor stream is ever opened. No permission required.
+
+### 5.7 Camera — `CameraManager` characteristics (2 fields, no permission)
+
+| Label | Source |
+|---|---|
+| Camera Count | `CameraManager.cameraIdList.size` |
+| Cameras | One line per camera: `#id: Facing, N MP, F mm, flash` (segments omitted when the characteristic is absent; per-camera failures → `#id: Unavailable`) |
+
+Reading characteristics needs no `CAMERA` permission (only *opening* a camera
+does, which this app never does). Facing via `cameraFacingLabel`;
+megapixels from `SENSOR_INFO_PIXEL_ARRAY_SIZE`; focal length from
+`LENS_INFO_AVAILABLE_FOCAL_LENGTHS[0]`; flash from `FLASH_INFO_AVAILABLE`.
+
 ## 6. Permissions & privacy
 
 App code makes **no network requests** and collects/transmits nothing.
+The expansion fields (sensors, cameras, battery extras, display modes,
+kernel files) need **no additional permissions**: every new API is
+permissionless enumeration/reads. Deliberately excluded for Play policy
+and privacy: hardware identifiers (IMEI/serial/Android ID/advertising ID/
+device MAC), `QUERY_ALL_PACKAGES`, `READ_PHONE_STATE`, `CAMERA`,
+`RECORD_AUDIO` (see AGENTS.md §7.8).
 
 | Permission | Type | Why |
 |---|---|---|
@@ -192,8 +255,9 @@ stripping (was only needed to cancel a plugin-added permission).
 standard library (implicit). Test-only: JUnit 4 (`testImplementation`,
 never packaged in the APK). Framework APIs only: `Build`, `ActivityManager`,
 `StatFs`, `Settings.Global`, `DisplayMetrics`/`Configuration`,
-`ConnectivityManager`, `WifiManager`, `NetworkInterface`, sticky battery
-intent, `/proc`+`/sys` file reads.
+`ConnectivityManager`, `WifiManager`, `NetworkInterface`,
+`DisplayManager`/`Display`, `SensorManager`, `CameraManager`, `SystemClock`,
+sticky battery intent, `/proc`+`/sys` file reads.
 
 ## 8. Build configuration
 
@@ -214,8 +278,8 @@ intent, `/proc`+`/sys` file reads.
 Build: `cd android` then `.\gradlew.bat assembleDebug|assembleRelease|bundleRelease`
 (or open `android/` in Android Studio). Tests: `.\gradlew.bat testDebugUnitTest`
 (JVM unit tests for the pure helpers in `SystemInfoHelpersTest.kt`; no
-instrumented tests). Measured after the native rewrite: debug APK ~0.99 MB,
-signed release APK ~0.19 MB (R8 minify).
+instrumented tests; 19 tests). Measured after the on-device expansion:
+debug APK ~1.01 MB, signed release APK ~0.20 MB (R8 minify).
 
 ## 9. Migration deltas vs the Flutter implementation (2026-12-19)
 
