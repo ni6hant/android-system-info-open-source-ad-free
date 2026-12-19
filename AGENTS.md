@@ -37,8 +37,8 @@ hardware/OS information about the device it runs on: device/build
 identifiers, display metrics, battery, network/Wi-Fi details, and
 CPU/kernel info, sensor and camera inventories, and an installed-apps
 browser — 101 section fields plus a 19-field Summary box, in 9 collapsible
-sections plus live sensor rows in the Sensor Data section. The ⋮ menu
-offers Expand/Collapse All, Settings, and Export (Markdown/XML/Text/CSV/PDF).
+sections plus live sensor rows in the Sensor Data section. Top-bar icons
+open Expand/Collapse/Settings; Export stays in the ⋮ overflow menu.
 
 It exists because the author reviews devices (e.g. projectors) and found
 manufacturers sometimes lie about specifications; the app shows the *actual*
@@ -73,6 +73,7 @@ security patch date, …) simply and offline. Full story in [README.md](README.m
 | `android/app/src/main/java/com/ni6hant/systeminfo/MainActivity.kt` | **The entire app**: UI construction, all nine sections, native CPU reader (`getCpuInfo()`), formatting helpers. | Yes — main work happens here |
 | `android/app/src/test/java/com/ni6hant/systeminfo/SystemInfoHelpersTest.kt` | JVM unit tests (19) for all pure helpers in §6. Run `gradlew testDebugUnitTest`. | Yes, when helpers change |
 | `android/app/src/main/java/com/ni6hant/systeminfo/AppsActivity.kt` | Installed-apps browser: search + sorted list (system first) + per-app APK backup to Downloads. | Yes, apps-list work only |
+| `android/app/src/main/res/values/themes.xml`, `res/drawable/ic_expand_all.xml`, `ic_collapse_all.xml` | Black (AMOLED) + Sepia themes; top-bar expand/collapse vector icons. | Rarely |
 | `android/app/src/main/AndroidManifest.xml` | Permissions + the single launcher activity. Platform theme only. | Carefully (§7, §8) |
 | `android/app/build.gradle.kts` | App module: versions, signing, minify. **Version source of truth** (`versionCode`/`versionName` in `defaultConfig`). | Yes |
 | `android/build.gradle.kts`, `android/settings.gradle.kts` | Plugin versions (AGP `8.11.1`, Kotlin `2.2.20`), repositories. | Rarely |
@@ -142,6 +143,8 @@ when the location-permission result arrives.
 | `exportAll(ExportFormat)` + builders | MD/XML/TXT/CSV/PDF export of current UI texts to `Downloads/SystemInfoExports`. |
 | `themeResFor` / `escapeXml` / `csvCell` / `saveBytesToDownloads` | Theme resolution + export escaping/saving. Internal + unit-tested (pure ones). |
 | `addCapacityBar` / `updateCapacityBar` / `capacityPercent` | Summary RAM (green) / Swap (amber) / Storage (blue) bars: used-of-total fill + numbers; percent helper unit-tested. |
+| `humanSensorLabel` / `rawSensorLabel` / `renderSensorRow` | Sensor rows: human type name first (raw HAL name behind the `i` toggle). |
+| `startAllSensors` / `stopAllSensorData` / `refreshSensorStatus` | Always-visible Sensor Data controls (Start All/Stop All + on-count); per-sensor auto-off uses `sensorRunSeconds`. |
 
 ## 7. Hard invariants & contracts
 
@@ -209,9 +212,13 @@ when the location-permission result arrives.
    kept for API 30–34). Verified on Android 16: without this the first rows
    hide behind the action bar. Do not remove the padding block.
 10. **Settings, refresh timer & export.** Prefs (`settings`): `theme`
-    (`system`/`dark`/`light`, default system), `keep_running` (default
-    false; turning it on shows a battery-usage warning confirmation),
-    `refresh_minutes` (default 1, clamped 1–10). Theme applies via
+    (`system` default/`dark`/`black`/`light`/`sepia` — system follow is
+    dark/light only), `keep_running` (default false; red warning text +
+    confirmation dialog when newly enabled), `refresh_seconds`
+    (default 60, clamped 5–600; legacy `refresh_minutes` migrated),
+    `sensor_run_seconds` (default 300, clamped 5–3600). Refresh/sensor
+    durations are minute+second text boxes; sub-minute refresh shows a red
+    battery warning in the dialog. Theme applies via
     `setTheme(themeResFor(...))` before `setContentView`; status-bar icon
     appearance must be set **after** `setContentView` (`insetsController`
     is null before the decor view exists — crash seen on device). The timer
@@ -414,3 +421,18 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   cleared in the result), plus exception-isolated Wi-Fi/dynamic refreshes.
   Field labels are now bold+green vs plain values (`formatLabelValue`),
   applied in `addField` and every dynamic setter.
+- **2026-12-19 — Top-bar icons, five themes, text-box settings, sensor-data overhaul.**
+  Expand/Collapse/Settings are now visible top-bar icon buttons (Export
+  stays in ⋮). Themes: System (default, dark/light follow), Dark, Black
+  (AMOLED, `res/values/themes.xml`), Light, Sepia — picked by coloured
+  swatches in Settings. Re-check and sensor run-time are minute/second
+  text boxes (`refresh_seconds` 5–600 default 60 with red sub-minute
+  warning; `sensor_run_seconds` 5–3600 default 300 with battery warning);
+  keep-running warning is now red with a “can and will drain” confirmation.
+  Sensor Data: Start All/Stop All + on-count visible even when collapsed,
+  human-readable names first (raw HAL name behind `i`), failed starts show
+  a red `!` (tap for reason) instead of a toast. Device-verified: Sepia +
+  Black themes, 20 s refresh warning, Start All (34 on) auto-off back to
+  0 at the configured 15 s run time, `!` dialog, `i` raw-name toggle. (One
+  crash found on open and fixed: single-colour `GradientDrawable` needs
+  ≥2 colours.)

@@ -52,13 +52,19 @@ import android.telephony.CellIdentityNr
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.hardware.display.DisplayManager
 import android.view.Display
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
 import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
@@ -125,12 +131,13 @@ class MainActivity : Activity() {
     private val batteryViews = mutableMapOf<String, Pair<String, TextView>>()
     private var uptimeView: TextView? = null
     private var connectionTypeView: TextView? = null
-    private var refreshMinutes = 1
+    private var refreshSeconds = 60
+    private var sensorRunSeconds = 300
     private val refreshHandler = Handler(Looper.getMainLooper())
     private val refreshRunnable = object : Runnable {
         override fun run() {
             refreshDynamicValues()
-            refreshHandler.postDelayed(this, refreshMinutes.coerceIn(1, 10) * 60_000L)
+            refreshHandler.postDelayed(this, refreshSeconds.coerceIn(5, 600) * 1000L)
         }
     }
 
@@ -143,13 +150,23 @@ class MainActivity : Activity() {
     private var keepRunningInBackground = false
 
     // Live sensor rows (Sensor Data section, all off by default).
-    private class SensorRow(val sensor: Sensor, val valueView: TextView, val button: TextView) {
+    private class SensorRow(
+        val sensor: Sensor,
+        val valueView: TextView,
+        val button: TextView,
+        val errorView: TextView,
+        val infoView: TextView
+    ) {
         var listening = false
         var listener: SensorEventListener? = null
         var stopRunnable: Runnable? = null
+        var lastValue = "Off"
+        var showRaw = false
+        var failReason: String? = null
     }
 
     private val sensorRows = mutableListOf<SensorRow>()
+    private var sensorStatusView: TextView? = null
     private val sensorHandler = Handler(Looper.getMainLooper())
 
     // Set while launching a sibling Activity (Installed Apps) so that
@@ -168,7 +185,12 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("settings", MODE_PRIVATE)
         keepRunningInBackground = prefs.getBoolean("keep_running", false)
-        refreshMinutes = prefs.getInt("refresh_minutes", 1).coerceIn(1, 10)
+        refreshSeconds = if (prefs.contains("refresh_seconds")) {
+            prefs.getInt("refresh_seconds", 60).coerceIn(5, 600)
+        } else {
+            (prefs.getInt("refresh_minutes", 1) * 60).coerceIn(5, 600)
+        }
+        sensorRunSeconds = prefs.getInt("sensor_run_seconds", 300).coerceIn(5, 3600)
         val themeRes = themeResFor(
             prefs.getString("theme", null),
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -211,7 +233,7 @@ class MainActivity : Activity() {
             // request dark icons when the resolved theme is light. Must run
             // after setContentView: insetsController is null before the
             // decor view exists (crash seen on device).
-            val appearance = if (themeRes == android.R.style.Theme_Material_Light) {
+            val appearance = if (themeRes == android.R.style.Theme_Material_Light || themeRes == R.style.AppTheme_Sepia) {
                 android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                     android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             } else {
@@ -233,7 +255,7 @@ class MainActivity : Activity() {
         addSensorDataSection(container)
         addCameraSection(container)
         addInstalledAppsSection(container)
-        refreshHandler.postDelayed(refreshRunnable, refreshMinutes.coerceIn(1, 10) * 60_000L)
+        refreshHandler.postDelayed(refreshRunnable, refreshSeconds.coerceIn(5, 600) * 1000L)
 
         // Android gates Wi-Fi SSID/BSSID behind location permission (or,
         // on Android 13+, NEARBY_WIFI_DEVICES). The Network section already
@@ -338,10 +360,16 @@ class MainActivity : Activity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, MENU_EXPAND_ALL, 0, "Expand All")
             .setOnMenuItemClickListener { setAllSectionsExpanded(true); true }
+            .setIcon(R.drawable.ic_expand_all)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, MENU_COLLAPSE_ALL, 0, "Collapse All")
             .setOnMenuItemClickListener { setAllSectionsExpanded(false); true }
+            .setIcon(R.drawable.ic_collapse_all)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, MENU_SETTINGS, 0, "Settings")
             .setOnMenuItemClickListener { showSettings(); true }
+            .setIcon(android.R.drawable.ic_menu_preferences)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         val exportMenu = menu.addSubMenu(0, MENU_EXPORT, 0, "Export as…")
         exportMenu.add(0, MENU_EXPORT_MD, 0, "Markdown (.md)")
             .setOnMenuItemClickListener { exportAll(ExportFormat.MD); true }
@@ -372,17 +400,94 @@ class MainActivity : Activity() {
             textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
         })
-        val themeGroup = RadioGroup(this)
-        val themeButtons = listOf("system" to "System default", "dark" to "Dark", "light" to "Light")
-            .map { (value, label) ->
-                RadioButton(this).apply {
-                    text = label
-                    tag = value
-                }.also { themeGroup.addView(it) }
-            }
         val currentTheme = prefs.getString("theme", "system") ?: "system"
-        themeButtons.firstOrNull { it.tag == currentTheme }?.isChecked = true
-        layout.addView(themeGroup)
+        var selectedTheme = currentTheme
+        val themeOptions = listOf(
+            Triple("system", "System", listOf(Color.rgb(33, 33, 33), Color.WHITE)),
+            Triple("dark", "Dark", listOf(Color.rgb(33, 33, 33))),
+            Triple("black", "Black", listOf(Color.BLACK)),
+            Triple("light", "Light", listOf(Color.WHITE)),
+            Triple("sepia", "Sepia", listOf(Color.rgb(243, 233, 210)))
+        )
+        val themeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val themeWidgets = mutableListOf<Triple<String, RadioButton, TextView>>()
+        val themeSwatches = mutableMapOf<String, GradientDrawable>()
+        fun refreshThemeSelection() {
+            for ((value, radio, labelView) in themeWidgets) {
+                val selected = value == selectedTheme
+                radio.isChecked = selected
+                labelView.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                labelView.setTextColor(if (selected) Color.rgb(129, 199, 132) else Color.GRAY)
+                themeSwatches[value]?.setStroke(
+                    dp(if (selected) 3 else 1),
+                    if (selected) Color.rgb(129, 199, 132) else Color.rgb(158, 158, 158)
+                )
+            }
+        }
+        for ((value, label, colors) in themeOptions) {
+            val radio = RadioButton(this).apply {
+                isClickable = false
+                isFocusable = false
+            }
+            val gradientColors = if (colors.size == 1) intArrayOf(colors[0], colors[0]) else colors.toIntArray()
+            val swatchDrawable = GradientDrawable(
+                if (colors.size > 1) GradientDrawable.Orientation.LEFT_RIGHT
+                else GradientDrawable.Orientation.TOP_BOTTOM,
+                gradientColors
+            ).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(dp(1), Color.rgb(158, 158, 158))
+            }
+            themeSwatches[value] = swatchDrawable
+            val swatch = View(this).apply { background = swatchDrawable }
+            val labelView = TextView(this).apply {
+                text = label
+                textSize = 11f
+                gravity = Gravity.CENTER
+            }
+            themeWidgets += Triple(value, radio, labelView)
+            val option = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
+                addView(radio)
+                addView(swatch.apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { topMargin = dp(4) }
+                })
+                addView(labelView)
+                isClickable = true
+                setOnClickListener {
+                    selectedTheme = value
+                    refreshThemeSelection()
+                }
+            }
+            themeRow.addView(option)
+        }
+        refreshThemeSelection()
+        layout.addView(themeRow)
+
+        fun totalSeconds(minEd: EditText, secEd: EditText): Int =
+            (minEd.text.toString().toIntOrNull() ?: 0) * 60 +
+                (secEd.text.toString().toIntOrNull() ?: 0)
+
+        fun minutesSecondsRow(totalSecs: Int): Pair<EditText, EditText> {
+            val minEd = EditText(this).apply {
+                setText((totalSecs / 60).toString())
+                inputType = InputType.TYPE_CLASS_NUMBER
+                layoutParams = LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.WRAP_CONTENT)
+                setSingleLine(true)
+            }
+            val secEd = EditText(this).apply {
+                setText((totalSecs % 60).toString())
+                inputType = InputType.TYPE_CLASS_NUMBER
+                layoutParams = LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.WRAP_CONTENT)
+                setSingleLine(true)
+            }
+            return minEd to secEd
+        }
 
         layout.addView(TextView(this).apply {
             text = "Re-check dynamic values every"
@@ -390,15 +495,71 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(16), 0, 0)
         })
-        val intervalGroup = RadioGroup(this)
-        val intervalButtons = (1..10).map { mins ->
-            RadioButton(this).apply {
-                text = if (mins == 1) "Every 1 minute (default)" else "Every $mins minutes"
-                tag = mins
-            }.also { intervalGroup.addView(it) }
+        val (refreshMin, refreshSec) = minutesSecondsRow(refreshSeconds)
+        val refreshWarning = TextView(this).apply {
+            text = "⚠ Warning: re-checking in under 1 minute will increase battery usage a lot."
+            textSize = 13f
+            setTextColor(Color.RED)
+            setPadding(dp(4), dp(4), 0, 0)
+            visibility = View.GONE
         }
-        intervalButtons.firstOrNull { it.tag == refreshMinutes }?.isChecked = true
-        layout.addView(intervalGroup)
+        fun updateRefreshWarning() {
+            refreshWarning.visibility =
+                if (totalSeconds(refreshMin, refreshSec) < 60) View.VISIBLE else View.GONE
+        }
+        val refreshWatcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) = updateRefreshWarning()
+        }
+        refreshMin.addTextChangedListener(refreshWatcher)
+        refreshSec.addTextChangedListener(refreshWatcher)
+        val refreshRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(refreshMin)
+            addView(TextView(this@MainActivity).apply {
+                text = " min "
+                textSize = 14f
+            })
+            addView(refreshSec)
+            addView(TextView(this@MainActivity).apply {
+                text = " sec"
+                textSize = 14f
+            })
+        }
+        layout.addView(refreshRow)
+        layout.addView(refreshWarning)
+        updateRefreshWarning()
+
+        layout.addView(TextView(this).apply {
+            text = "Live sensor run time (auto-off)"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(16), 0, 0)
+        })
+        val (sensorMin, sensorSec) = minutesSecondsRow(sensorRunSeconds)
+        val sensorRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(sensorMin)
+            addView(TextView(this@MainActivity).apply {
+                text = " min "
+                textSize = 14f
+            })
+            addView(sensorSec)
+            addView(TextView(this@MainActivity).apply {
+                text = " sec"
+                textSize = 14f
+            })
+        }
+        layout.addView(sensorRow)
+        layout.addView(TextView(this).apply {
+            text = "⚠ Warning: live sensor reading will eat up battery while sensors are on."
+            textSize = 13f
+            setTextColor(Color.RED)
+            setPadding(dp(4), dp(4), 0, 0)
+        })
 
         val keepCheck = CheckBox(this).apply {
             text = "Keep running in background (sensor data keeps reporting)"
@@ -410,27 +571,31 @@ class MainActivity : Activity() {
             text = "⚠ Warning: keeping the app running in the background will " +
                 "increase battery usage by a lot, especially with live sensors on."
             textSize = 13f
-            setTextColor(Color.rgb(230, 81, 0))
+            setTextColor(Color.RED)
             setPadding(dp(4), dp(4), 0, 0)
         })
 
         AlertDialog.Builder(this)
             .setTitle("Settings")
-            .setView(layout)
+            .setView(ScrollView(this).apply { addView(layout) })
             .setPositiveButton("Save") { _, _ ->
                 fun applySettings() {
-                    val newTheme = themeButtons.firstOrNull { it.isChecked }?.tag as? String ?: "system"
-                    val newInterval = intervalButtons.firstOrNull { it.isChecked }?.tag as? Int ?: refreshMinutes
+                    val newTheme = selectedTheme
+                    val newRefreshSeconds = totalSeconds(refreshMin, refreshSec).coerceIn(5, 600)
+                    val newSensorSeconds = totalSeconds(sensorMin, sensorSec).coerceIn(5, 3600)
                     keepRunningInBackground = keepCheck.isChecked
                     val themeChanged = newTheme != currentTheme
                     prefs.edit()
                         .putString("theme", newTheme)
                         .putBoolean("keep_running", keepRunningInBackground)
-                        .putInt("refresh_minutes", newInterval)
+                        .putInt("refresh_seconds", newRefreshSeconds)
+                        .putInt("refresh_minutes", newRefreshSeconds / 60)
+                        .putInt("sensor_run_seconds", newSensorSeconds)
                         .apply()
-                    refreshMinutes = newInterval.coerceIn(1, 10)
+                    refreshSeconds = newRefreshSeconds
+                    sensorRunSeconds = newSensorSeconds
                     refreshHandler.removeCallbacks(refreshRunnable)
-                    refreshHandler.postDelayed(refreshRunnable, refreshMinutes * 60_000L)
+                    refreshHandler.postDelayed(refreshRunnable, refreshSeconds * 1000L)
                     if (themeChanged) recreate()
                 }
                 if (keepCheck.isChecked && !keepRunningInBackground) {
@@ -438,7 +603,8 @@ class MainActivity : Activity() {
                         .setTitle("Warning")
                         .setMessage(
                             "Keeping System Info running in the background will increase " +
-                                "battery usage by a lot, especially while live sensors are on. Continue?"
+                                "battery usage by a lot — this can and will drain your battery, " +
+                                "especially while live sensors are on. Continue?"
                         )
                         .setPositiveButton("Continue") { _, _ -> applySettings() }
                         .setNegativeButton("Cancel", null)
@@ -1514,7 +1680,7 @@ class MainActivity : Activity() {
         addField(
             body, "Sensors",
             if (sensors.isEmpty()) "Unavailable"
-            else sensors.joinToString("\n") { s -> "${s.name.trim()} (${s.vendor.trim()}) [${sensorTypeLabel(s.type)}]" }
+            else sensors.joinToString("\n") { s -> "${humanSensorLabel(s)} — ${s.name.trim()}" }
         )
     }
 
@@ -1534,20 +1700,97 @@ class MainActivity : Activity() {
     private fun sensorRowLabel(sensor: Sensor): String =
         "${sensor.name.trim()} (${sensor.vendor.trim()})"
 
+    /** Human-readable primary label, e.g. "Accelerometer · TDK-Invensense · Wakeup". */
+    private fun humanSensorLabel(sensor: Sensor): String {
+        val typeLabel = sensorTypeLabel(sensor.type)
+        val primary = if (typeLabel.startsWith("type ")) sensor.name.trim()
+            else typeLabel.replaceFirstChar { it.uppercase() }
+        val wake = if (sensor.isWakeUpSensor) " · Wakeup" else ""
+        return "$primary · ${sensor.vendor.trim()}$wake"
+    }
+
+    private fun rawSensorLabel(sensor: Sensor): String =
+        "${sensor.name.trim()} (${sensor.vendor.trim()}) [${sensorTypeLabel(sensor.type)}]"
+
+    private fun renderSensorRow(row: SensorRow) {
+        val label = if (row.showRaw) rawSensorLabel(row.sensor) else humanSensorLabel(row.sensor)
+        row.valueView.text = formatLabelValue(label, row.lastValue)
+    }
+
+    private fun refreshSensorStatus() {
+        val on = sensorRows.count { it.listening }
+        sensorStatusView?.text = "$on sensor${if (on == 1) "" else "s"} on"
+    }
+
     private fun addSensorDataSection(container: LinearLayout) {
         val body = addSection(container, "Sensor Data")
+        // Always-visible controls between header and body (work when collapsed).
+        val controlsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(2), 0, dp(8))
+        }
+        val startAll = TextView(this).apply {
+            text = "Start All"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(129, 199, 132))
+            setPadding(dp(8), dp(4), dp(12), dp(4))
+            isClickable = true
+            tag = "btn"
+            setOnClickListener { startAllSensors() }
+        }
+        val stopAll = TextView(this).apply {
+            text = "Stop All"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(255, 82, 82))
+            setPadding(dp(8), dp(4), dp(12), dp(4))
+            isClickable = true
+            tag = "btn"
+            setOnClickListener { stopAllSensorData() }
+        }
+        val status = TextView(this).apply {
+            text = "0 sensors on"
+            textSize = 13f
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        sensorStatusView = status
+        controlsRow.addView(startAll)
+        controlsRow.addView(stopAll)
+        controlsRow.addView(status)
+        container.addView(controlsRow, container.indexOfChild(body))
+
         addField(
             body, "Live Sensors",
-            "All off — tap Start on a sensor to test it live for 5 minutes (auto-off)"
+            "All off — tap Start on a sensor (or Start All above) to test it live; " +
+                "auto-off after the run time set in Settings. Tap i for the raw sensor name."
         )
         val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         for (sensor in sm.getSensorList(Sensor.TYPE_ALL)) {
-            val label = sensorRowLabel(sensor)
             val valueView = TextView(this).apply {
-                text = "$label: Off"
                 textSize = 14f
                 setTextIsSelectable(true)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val errorView = TextView(this).apply {
+                text = "!"
+                textSize = 18f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.RED)
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                isClickable = true
+                tag = "btn"
+                visibility = View.GONE
+            }
+            val infoView = TextView(this).apply {
+                text = "i"
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(129, 199, 132))
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                isClickable = true
+                tag = "btn"
             }
             val button = TextView(this).apply {
                 text = "Start"
@@ -1558,31 +1801,54 @@ class MainActivity : Activity() {
                 isClickable = true
                 tag = "btn"
             }
-            val row = SensorRow(sensor, valueView, button)
+            val row = SensorRow(sensor, valueView, button, errorView, infoView)
             button.setOnClickListener { toggleSensor(row) }
+            infoView.setOnClickListener {
+                row.showRaw = !row.showRaw
+                renderSensorRow(row)
+            }
+            errorView.setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(humanSensorLabel(row.sensor))
+                    .setMessage(
+                        row.failReason
+                            ?: "This sensor could not be started."
+                    )
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
             val rowLayout = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(0, 0, 0, dp(6))
                 addView(valueView)
+                addView(errorView)
+                addView(infoView)
                 addView(button)
             }
             body.addView(rowLayout)
             sensorRows += row
+            renderSensorRow(row)
         }
+        refreshSensorStatus()
     }
 
     private fun toggleSensor(row: SensorRow) {
         if (row.listening) stopSensor(row) else startSensor(row)
     }
 
+    private fun startAllSensors() {
+        sensorRows.forEach { if (!it.listening) startSensor(it) }
+        refreshSensorStatus()
+    }
+
     private fun startSensor(row: SensorRow) {
         val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                val values = event.values.joinToString(", ") {
+                row.lastValue = event.values.joinToString(", ") {
                     String.format(Locale.US, "%.3f", it.toDouble())
                 }
-                row.valueView.text = "${sensorRowLabel(row.sensor)}: $values"
+                renderSensorRow(row)
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -1591,14 +1857,20 @@ class MainActivity : Activity() {
         val ok = sm.registerListener(listener, row.sensor, 200_000) // ~5 Hz updates
         if (!ok) {
             row.listener = null
-            Toast.makeText(this, "Could not start ${row.sensor.name.trim()}", Toast.LENGTH_SHORT).show()
+            row.failReason = "Could not start ${humanSensorLabel(row.sensor)}: the system " +
+                "refused registration (registerListener returned false). This sensor may be " +
+                "unsupported, busy, or restricted on this device. Try another sensor."
+            row.errorView.visibility = View.VISIBLE
             return
         }
+        row.failReason = null
+        row.errorView.visibility = View.GONE
         row.listening = true
         row.button.text = "Stop"
         val stop = Runnable { stopSensor(row) }
         row.stopRunnable = stop
-        sensorHandler.postDelayed(stop, 5 * 60 * 1000L) // auto-off after 5 minutes
+        sensorHandler.postDelayed(stop, sensorRunSeconds.coerceIn(5, 3600) * 1000L)
+        refreshSensorStatus()
     }
 
     private fun stopSensor(row: SensorRow) {
@@ -1610,11 +1882,15 @@ class MainActivity : Activity() {
         row.listener = null
         row.listening = false
         row.button.text = "Start"
-        row.valueView.text = "${sensorRowLabel(row.sensor)}: Off"
+        row.errorView.visibility = View.GONE
+        row.lastValue = "Off"
+        renderSensorRow(row)
+        refreshSensorStatus()
     }
 
     private fun stopAllSensorData() {
         sensorRows.filter { it.listening }.forEach { stopSensor(it) }
+        refreshSensorStatus()
     }
 
     override fun onBackPressed() {
@@ -1991,10 +2267,12 @@ internal fun formatRefreshRates(rates: FloatArray): String {
     return tenths.joinToString(", ") { formatRefreshRate(it / 10f) }
 }
 
-/** Settings theme pref → platform theme resource. Null/unknown = system. */
+/** Settings theme pref → theme resource. Null/unknown = follow system (dark/light only). */
 internal fun themeResFor(pref: String?, nightMode: Boolean): Int = when (pref) {
     "light" -> android.R.style.Theme_Material_Light
     "dark" -> android.R.style.Theme_Material
+    "black" -> R.style.AppTheme_Black
+    "sepia" -> R.style.AppTheme_Sepia
     else -> if (nightMode) android.R.style.Theme_Material else android.R.style.Theme_Material_Light
 }
 

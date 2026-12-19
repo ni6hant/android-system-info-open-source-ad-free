@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AMOLED black: true-black surfaces over the platform dark theme. -->
+    <style name="AppTheme.Black" parent="@android:style/Theme.Material">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:colorAccent">#81C784</item>
+    </style>
+
+    <!-- Sepia: warm light theme, easy on the eyes. -->
+    <style name="AppTheme.Sepia" parent="@android:style/Theme.Material.Light">
+        <item name="android:windowBackground">#F3E9D2</item>
+        <item name="android:statusBarColor">#E8DCC0</item>
+        <item name="android:navigationBarColor">#E8DCC0</item>
+        <item name="android:colorAccent">#8D6E63</item>
+    </style>
+</resources>

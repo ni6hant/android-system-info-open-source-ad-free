@@ -105,12 +105,20 @@ ungranted. Connection Type needs no permission and is always populated.
 
 ### 4.1 Settings & refresh timer
 
-`SharedPreferences("settings")`: `theme` (`system` default/`dark`/`light`),
-`keep_running` (default false), `refresh_minutes` (default 1, clamped 1–10).
+`SharedPreferences("settings")`: `theme` (`system` default/`dark`/`black`/
+`light`/`sepia`), `keep_running` (default false), `refresh_seconds`
+(default 60, clamped 5–600; legacy `refresh_minutes` migrated on read),
+`sensor_run_seconds` (default 300, clamped 5–3600). Theme picker is a row
+of colour-swatch options (System half-dark/half-light gradient, Dark, Black,
+Light, Sepia) with radio indicators; Black/Sepia are `res/values/themes.xml`
+styles over platform Material themes. Refresh and sensor durations are
+minute+second `EditText`s; refresh < 60 s shows a red battery warning,
+live-sensor run time always shows one, and the keep-running warning is
+red with an explicit confirmation on newly enabling it.
 Theme resolves via `themeResFor` + `setTheme` before content; light status/
 nav-bar icons are requested via `WindowInsetsController` **after**
 `setContentView` (calling it earlier NPEs — decor view doesn't exist yet;
-found by device testing). A `Handler` timer fires every `refresh_minutes`:
+found by device testing). A `Handler` timer fires every `refresh_seconds`:
 re-reads battery fields, connection type, Wi-Fi rows, cellular rows, uptime,
 and Summary dynamics (RAM/swap/storage capacity bars, battery health,
 refresh rate). Sensor Data streams are event-driven separately (§5.9) and unaffected.
@@ -310,13 +318,20 @@ best-effort reads of the same APIs (launch snapshot).
 
 ### 5.9 Sensor Data (live) — `SensorManager` events
 
-One row per sensor: label+value `TextView` (weighted) + **Start/Stop** button
-(tagged `btn`, excluded from copy/export traversal). All rows start `Off`.
-Start registers a per-row `SensorEventListener` at 200 ms sampling (~5 Hz),
-sets the button to Stop, and schedules auto-stop after **5 minutes**
-(`Handler.postDelayed`); Stop unregisters, cancels the timer, resets the row
-to `Off`. Registration failure (e.g. some wakeup pedometers) → toast, row
-stays Off. Values formatted `%.3f` joined with `, `.
+One row per sensor: human-readable label+value `TextView` (weighted;
+`humanSensorLabel` — type name · vendor · Wakeup, falling back to the raw
+name for OEM types) + red **`!`** error indicator (hidden unless start
+failed) + **`i`** toggle (switches the row to the raw HAL name via
+`rawSensorLabel`) + **Start/Stop** button (tagged `btn`, excluded from
+copy/export traversal). All rows start `Off`. Start registers a per-row
+`SensorEventListener` at 200 ms sampling (~5 Hz), sets the button to Stop,
+and schedules auto-stop after `sensor_run_seconds` (Settings, default
+300 s); Stop unregisters, cancels the timer, resets the row to `Off`.
+Registration failure → red `!` (tap for the reason dialog; no toast).
+An always-visible controls row under the section header offers
+**Start All / Stop All** and an on-count, usable while collapsed. Values
+formatted `%.3f` joined with `, `. Auto-stop device-verified (15 s setting:
+34 on → 0 on).
 
 **Lifecycle:** `onBackPressed` finishes the Activity (stopping all sensors)
 unless the keep-running-in-background setting is on, in which case it calls
@@ -397,7 +412,7 @@ Build: `cd android` then `.\gradlew.bat assembleDebug|assembleRelease|bundleRele
 (or open `android/` in Android Studio). Tests: `.\gradlew.bat testDebugUnitTest`
 (JVM unit tests for the pure helpers in `SystemInfoHelpersTest.kt`; no
 instrumented tests; 22 tests). Measured after the on-device expansion:
-debug APK ~1.05 MB, signed release APK ~0.22 MB (R8 minify).
+debug APK ~1.06 MB, signed release APK ~0.22 MB (R8 minify).
 
 ## 9. Migration deltas vs the Flutter implementation (2026-12-19)
 

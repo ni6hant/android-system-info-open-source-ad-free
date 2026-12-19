@@ -45,12 +45,14 @@ That goal shapes the details you will notice:
 
 One scrollable screen. A **Summary** box at the top always shows the
 headline specs; the nine sections below it start collapsed — tap a
-section title (or use *Expand All* in the ⋮ menu) to open it, and each
-section has a **Copy** button. The ⋮ menu also has **Settings** (theme:
-system/dark/light; keep-running-in-background — with a battery warning:
-this increases battery usage a lot, especially with live sensors on, and
-turning it on asks you to confirm; how often dynamic values
-re-check, 1–10 minutes — 1 by default) and **Export as…** (Markdown, XML,
+section title (or use the expand/collapse icons in the top bar) to open
+it, and each section has a **Copy** button. The top bar also has a
+**Settings** icon button (five themes picked by colour swatches — System,
+Dark, Black AMOLED, Light, Sepia; keep-running-in-background with a red
+battery warning and confirmation, because this can and will drain your
+battery; re-check interval and sensor run time as minute/second text
+boxes, with red warnings when they get battery-hungry) and the ⋮ menu
+keeps **Export as…** (Markdown, XML,
 Text, CSV or PDF of everything on screen, saved to
 `Downloads/SystemInfoExports`). In the Summary, RAM (green), Swap (amber)
 and Storage (blue) are shown as capacity bars — filled = used, with the
@@ -67,7 +69,7 @@ else is read when the app opens:
 | **Cellular** | SIM slots & states (single/dual SIM), active subscriptions, network operator, phone type, current data/voice radio technology (2G/3G/4G/5G), roaming, serving-cell band/frequency — the radio fields ask for an optional *Phone* permission via a button in the section; without it they show *Phone permission denied* |
 | **CPU** | Available vs total cores, min/max frequency (overall and per-core), CPU governor, hardware platform, supported CPU features, kernel architecture, BogoMIPS — read directly from the Linux kernel (`/proc`, `/sys`). Some of these are blocked by Android on many devices and will show *Unavailable* |
 | **Sensors** | How many sensors the device has, and every one of them by name, vendor and type (accelerometer, gyroscope, light, proximity, pedometer…) |
-| **Sensor Data (live)** | Optional per-sensor **Start** buttons (off by default) that stream live readings for that sensor — accelerometer, gyroscope, proximity, light and every other sensor — and switch off automatically after 5 minutes. Leaving the app closes it completely (unless you turn on *keep running in background* in Settings) |
+| **Sensor Data (live)** | Human-readable sensor names first (tap **i** for the raw hardware name). Optional per-sensor **Start** buttons — plus **Start All / Stop All** controls that stay visible even when the section is collapsed — stream live readings (accelerometer, gyroscope, proximity, light and every other sensor) and switch off automatically after the run time set in Settings (5 minutes by default). Sensors that can't start show a red **!** instead of a popup — tap it to see why. Leaving the app closes it completely (unless you turn on *keep running in background* in Settings) |
 | **Camera** | How many cameras, and for each: facing (back/front), megapixels, focal length, flash availability |
 | **Installed Apps** | Opens a searchable list of installed apps (system apps first, then A–Z; Android's package-visibility rules apply). Tap any app to **back up its APK** to Downloads — bundle (.aab) backup isn't possible from an installed app |
 
