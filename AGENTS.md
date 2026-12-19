@@ -35,9 +35,9 @@ exempt. When in doubt, update the docs — stale docs are a bug here.
 Android** app (Kotlin, framework Views only) that displays detailed
 hardware/OS information about the device it runs on: device/build
 identifiers, display metrics, battery, network/Wi-Fi details, and
-CPU/kernel info, sensor and camera inventories — 100 labelled values in
-one scrollable screen (Summary box + 8 collapsible sections, plus live
-sensor rows in the Sensor Data section).
+CPU/kernel info, sensor and camera inventories, and an installed-apps
+browser — 101 section fields plus a 22-field Summary box, in 9 collapsible
+sections plus live sensor rows in the Sensor Data section.
 
 It exists because the author reviews devices (e.g. projectors) and found
 manufacturers sometimes lie about specifications; the app shows the *actual*
@@ -69,8 +69,9 @@ security patch date, …) simply and offline. Full story in [README.md](README.m
 
 | Path | What it is | Edit? |
 |---|---|---|
-| `android/app/src/main/java/com/ni6hant/systeminfo/MainActivity.kt` | **The entire app**: UI construction, all seven sections, native CPU reader (`getCpuInfo()`), formatting helpers. | Yes — main work happens here |
+| `android/app/src/main/java/com/ni6hant/systeminfo/MainActivity.kt` | **The entire app**: UI construction, all nine sections, native CPU reader (`getCpuInfo()`), formatting helpers. | Yes — main work happens here |
 | `android/app/src/test/java/com/ni6hant/systeminfo/SystemInfoHelpersTest.kt` | JVM unit tests (19) for all pure helpers in §6. Run `gradlew testDebugUnitTest`. | Yes, when helpers change |
+| `android/app/src/main/java/com/ni6hant/systeminfo/AppsActivity.kt` | Installed-apps browser: search + sorted list (system first) + per-app APK backup to Downloads. | Yes, apps-list work only |
 | `android/app/src/main/AndroidManifest.xml` | Permissions + the single launcher activity. Platform theme only. | Carefully (§7, §8) |
 | `android/app/build.gradle.kts` | App module: versions, signing, minify. **Version source of truth** (`versionCode`/`versionName` in `defaultConfig`). | Yes |
 | `android/build.gradle.kts`, `android/settings.gradle.kts` | Plugin versions (AGP `8.11.1`, Kotlin `2.2.20`), repositories. | Rarely |
@@ -102,7 +103,8 @@ MainActivity : Activity            (platform Theme.Material, label "System Info"
         ├── "Cellular" header + rows                           [TelephonyManager (optional phone permission)]
         ├── "CPU"      header + rows                           [getCpuInfo(): /proc, /sys]
         ├── "Sensors"  header + rows                           [SensorManager list]
-        └── "Camera"   header + rows                           [CameraManager characteristics]
+        ├── "Camera"   header + rows                           [CameraManager characteristics]
+        └── "Installed Apps" rows                                [opens AppsActivity: search/list/backup]
 ```
 
 Everything is read once at launch (display metrics follow configuration
@@ -365,3 +367,10 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   keep-running-in-background setting is on (Settings lands next; the
   preference and lifecycle hooks are already wired). Device-verified:
   accelerometer streaming + Stop, Back → launcher.
+- **2026-12-19 — Installed Apps + APK backup.** New `AppsActivity`:
+  searchable list sorted system-apps-first then A–Z, tap for
+  package/version/type and **Backup APK** (base APK to
+  `Downloads/SystemInfoBackups` via MediaStore; split apps noted as
+  base-only). No `QUERY_ALL_PACKAGES` (Play-restricted) — the list follows
+  Android package visibility (97 apps on the test device). `.aab` backup
+  is not possible from an installed app. Device-verified search + backup.

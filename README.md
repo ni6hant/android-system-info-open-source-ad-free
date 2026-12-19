@@ -3,15 +3,16 @@
 **Open-source, ad-free, no payments, and completely offline.**
 
 System Info shows the real specifications of the Android device you are
-holding — 100 values plus live sensor readings in one simple screen. No ads, no
+holding — over a hundred values plus live sensor readings in one simple screen. No ads, no
 paywalls, no nagging popups, no privacy-invasive permissions, no account,
 no tracking. Just open it and know your device.
 
 > **Native rewrite (2026-12-19):** the app was rebuilt from Flutter into a
 > tiny native Android app — a single Kotlin `Activity`, framework APIs only,
 > zero third-party dependencies. It shows the same system information as
-> before — expanded after on-device testing to 100 fields in 8 sections
-> plus an always-visible Summary box (sensors and cameras included). The
+> before — expanded after on-device testing to 101 fields in 9 sections
+> plus an always-visible Summary box (sensors, cameras and an installed-apps
+> browser included). The
 > one deliberate trade-off for being as
 > small as possible: the
 > old per-field explanation popups are gone. Everything else — offline,
@@ -43,7 +44,7 @@ That goal shapes the details you will notice:
 ## What it shows
 
 One scrollable screen. A **Summary** box at the top always shows the
-headline specs; the eight sections below it start collapsed — tap a
+headline specs; the nine sections below it start collapsed — tap a
 section title (or use *Expand All* in the ⋮ menu) to open it, and each
 section has a **Copy** button:
 
@@ -56,8 +57,9 @@ section has a **Copy** button:
 | **Cellular** | SIM slots & states (single/dual SIM), active subscriptions, network operator, phone type, current data/voice radio technology (2G/3G/4G/5G), roaming, serving-cell band/frequency — the radio fields ask for an optional *Phone* permission via a button in the section; without it they show *Phone permission denied* |
 | **CPU** | Available vs total cores, min/max frequency (overall and per-core), CPU governor, hardware platform, supported CPU features, kernel architecture, BogoMIPS — read directly from the Linux kernel (`/proc`, `/sys`). Some of these are blocked by Android on many devices and will show *Unavailable* |
 | **Sensors** | How many sensors the device has, and every one of them by name, vendor and type (accelerometer, gyroscope, light, proximity, pedometer…) |
-| **Camera** | How many cameras, and for each: facing (back/front), megapixels, focal length, flash availability |
 | **Sensor Data (live)** | Optional per-sensor **Start** buttons (off by default) that stream live readings for that sensor — accelerometer, gyroscope, proximity, light and every other sensor — and switch off automatically after 5 minutes. Leaving the app closes it completely (unless you turn on *keep running in background* in Settings) |
+| **Camera** | How many cameras, and for each: facing (back/front), megapixels, focal length, flash availability |
+| **Installed Apps** | Opens a searchable list of installed apps (system apps first, then A–Z; Android's package-visibility rules apply). Tap any app to **back up its APK** to Downloads — bundle (.aab) backup isn't possible from an installed app |
 
 Values are long-press selectable, so you can copy specs straight out of the app.
 

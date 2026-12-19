@@ -161,6 +161,7 @@ class MainActivity : Activity() {
         addSensorsSection(container)
         addSensorDataSection(container)
         addCameraSection(container)
+        addInstalledAppsSection(container)
 
         // Android gates Wi-Fi SSID/BSSID behind location permission (or,
         // on Android 13+, NEARBY_WIFI_DEVICES). The Network section already
@@ -1123,6 +1124,29 @@ class MainActivity : Activity() {
         stopAllSensorData()
         sensorHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------
+    // Installed Apps — opens AppsActivity (searchable list + APK backup).
+    // List follows Android package-visibility rules (no QUERY_ALL_PACKAGES).
+    // ------------------------------------------------------------------
+
+    private fun addInstalledAppsSection(container: LinearLayout) {
+        val body = addSection(container, "Installed Apps")
+        val row = addField(body, "Installed Apps", "Tap to open search, list and APK backup")
+        row.typeface = Typeface.DEFAULT_BOLD
+        row.setTextColor(Color.rgb(129, 199, 132))
+        row.setTextIsSelectable(false)
+        row.isClickable = true
+        row.setOnClickListener {
+            suppressLeaveFinish = true
+            startActivity(Intent(this, AppsActivity::class.java))
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        suppressLeaveFinish = false
     }
 
     private fun addCameraSection(container: LinearLayout) {

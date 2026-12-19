@@ -27,7 +27,8 @@ MainActivity : Activity   (manifest theme @android:style/Theme.Material, label "
         ├── TextView "CPU"     + 11 field rows
         ├── TextView "Sensors" + 2 field rows       (count + full list)
         ├── "Sensor Data" rows (live, device-dependent count)
-        └── TextView "Camera"  + 2 field rows       (count + per-camera lines)
+        ├── TextView "Camera"  + 2 field rows       (count + per-camera lines)
+        └── "Installed Apps"   + 1 row              (opens AppsActivity)
 ```
 
 `onCreate` builds the UI, populates all sections synchronously from
@@ -284,6 +285,23 @@ unless the keep-running-in-background setting is on, in which case it calls
 `onUserLeaveHint` likewise finishes when leaving via Home/recents (unless
 keep-running, or launching a sibling Activity — `suppressLeaveFinish`).
 `onDestroy` always stops sensors and cancels pending callbacks.
+
+### 5.10 Installed Apps — `AppsActivity`
+
+Main screen's Installed Apps section has one tappable row opening
+`AppsActivity`: `EditText` search (label/package substring, live filter) +
+`ListView` loaded on a background thread via
+`PackageManager.getInstalledApplications(0)`, sorted **system apps first,
+then label A–Z**. Rows show `Label — package (System|User) · vX`. Tapping a
+row opens a dialog (package, version, type, split warning) with
+**Backup APK**: copies `ApplicationInfo.sourceDir` (base APK) to
+`Downloads/SystemInfoBackups/<Label>_<package>.apk` via `MediaStore`
+(API 29+, no permission) or the app-specific external dir (older APIs).
+Split apps back up base-only with a warning. **No `QUERY_ALL_PACKAGES`**
+(Play-restricted): Android package visibility limits the list (97 apps on
+the test device). `.aab` creation from an installed app is not possible.
+Launching it sets `suppressLeaveFinish` so close-on-leave doesn't finish
+MainActivity behind it; Back from Apps returns to Main.
 
 ## 6. Permissions & privacy
 

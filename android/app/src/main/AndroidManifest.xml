@@ -44,5 +44,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Installed-apps browser (search + APK backup). Deliberately no
+             QUERY_ALL_PACKAGES: Play restricts that permission, so the list
+             follows Android package-visibility rules instead. -->
+        <activity
+            android:name=".AppsActivity"
+            android:exported="false"
+            android:label="Installed Apps" />
+
     </application>
 </manifest>
