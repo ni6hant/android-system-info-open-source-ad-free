@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -49,6 +50,14 @@ class AppsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val themePref = getSharedPreferences("settings", MODE_PRIVATE).getString("theme", null)
+        setTheme(
+            themeResFor(
+                themePref,
+                (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                    Configuration.UI_MODE_NIGHT_YES
+            )
+        )
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

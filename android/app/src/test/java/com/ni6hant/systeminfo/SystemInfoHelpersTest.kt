@@ -237,6 +237,32 @@ class SystemInfoHelpersTest {
     }
 
     @Test
+    fun `themeResFor resolves settings`() {
+        assertEquals(android.R.style.Theme_Material_Light, themeResFor("light", true))
+        assertEquals(android.R.style.Theme_Material_Light, themeResFor("light", false))
+        assertEquals(android.R.style.Theme_Material, themeResFor("dark", false))
+        assertEquals(android.R.style.Theme_Material, themeResFor("system", true))
+        assertEquals(android.R.style.Theme_Material_Light, themeResFor("system", false))
+        assertEquals(android.R.style.Theme_Material, themeResFor(null, true))
+        assertEquals(android.R.style.Theme_Material_Light, themeResFor("bogus", false))
+    }
+
+    @Test
+    fun `escapeXml escapes text and attributes`() {
+        assertEquals("a &amp; b &lt;x&gt;", escapeXml("a & b <x>", false))
+        assertEquals("say &quot;hi&quot; &amp; &lt;go&gt;", escapeXml("say \"hi\" & <go>", true))
+        assertEquals("plain", escapeXml("plain", true))
+    }
+
+    @Test
+    fun `csvCell quotes and doubles quotes`() {
+        assertEquals("\"plain\"", csvCell("plain"))
+        assertEquals("\"a,b\"", csvCell("a,b"))
+        assertEquals("\"say \"\"hi\"\"\"", csvCell("say \"hi\""))
+        assertEquals("\"line1\nline2\"", csvCell("line1\nline2"))
+    }
+
+    @Test
     fun `formatRefreshRates dedupes and sorts numerically`() {
         assertEquals("60 Hz, 90 Hz, 120 Hz", formatRefreshRates(floatArrayOf(120f, 60f, 120f, 90f)))
         assertEquals("120 Hz", formatRefreshRates(floatArrayOf(120.00001f, 120f)))

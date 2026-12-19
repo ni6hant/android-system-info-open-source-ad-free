@@ -46,7 +46,13 @@ That goal shapes the details you will notice:
 One scrollable screen. A **Summary** box at the top always shows the
 headline specs; the nine sections below it start collapsed — tap a
 section title (or use *Expand All* in the ⋮ menu) to open it, and each
-section has a **Copy** button:
+section has a **Copy** button. The ⋮ menu also has **Settings** (theme:
+system/dark/light; keep-running-in-background; how often dynamic values
+re-check, 1–10 minutes — 1 by default) and **Export as…** (Markdown, XML,
+Text, CSV or PDF of everything on screen, saved to
+`Downloads/SystemInfoExports`). Battery, network, cellular, uptime and the
+Summary's RAM/disk/health/refresh values update on that timer; everything
+else is read when the app opens:
 
 | Section | What's inside |
 |---|---|
@@ -133,7 +139,11 @@ Notes:
 - **CPU details often show *Unavailable*.** Android blocks apps from reading
   parts of `/proc` and `/sys` on modern devices; that's the OS saying no,
   not an app bug.
-- **Battery readings are from when the app opened.** Reopen the app to re-read.
+- **Battery readings are from when the app opened** — then refreshed on the
+  Settings timer (1 minute by default). Reopen the app to re-read everything else.
+- **Exports reflect what's on screen.** Folded sections still export fully,
+  but a folded System Features row and switched-off sensors export their
+  current folded/off lines.
 
 ## For developers / agents
 

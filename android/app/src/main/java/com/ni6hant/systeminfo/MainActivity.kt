@@ -3,6 +3,8 @@ package com.ni6hant.systeminfo
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.AlertDialog
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.ClipData
@@ -17,7 +19,10 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import android.graphics.Typeface
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -30,6 +35,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.CellInfo
 import android.telephony.CellInfoCdma
@@ -40,7 +46,10 @@ import android.telephony.CellInfoWcdma
 import android.telephony.CellIdentityNr
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import android.widget.CheckBox
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.hardware.display.DisplayManager
 import android.view.Display
@@ -48,6 +57,7 @@ import android.view.Menu
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -78,6 +88,11 @@ class MainActivity : Activity() {
         private const val MENU_COLLAPSE_ALL = 102
         private const val MENU_SETTINGS = 103
         private const val MENU_EXPORT = 104
+        private const val MENU_EXPORT_MD = 201
+        private const val MENU_EXPORT_XML = 202
+        private const val MENU_EXPORT_TXT = 203
+        private const val MENU_EXPORT_CSV = 204
+        private const val MENU_EXPORT_PDF = 205
     }
 
     private data class Section(val title: String, val header: TextView, val body: LinearLayout)
@@ -88,6 +103,19 @@ class MainActivity : Activity() {
     // Always-visible Summary box: dynamic fields keyed for timer refresh.
     private val summaryViews = mutableMapOf<String, Pair<String, TextView>>()
     private var summaryBody: LinearLayout? = null
+
+    // Dynamic-value views re-checked on the settings refresh timer.
+    private val batteryViews = mutableMapOf<String, Pair<String, TextView>>()
+    private var uptimeView: TextView? = null
+    private var connectionTypeView: TextView? = null
+    private var refreshMinutes = 1
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private val refreshRunnable = object : Runnable {
+        override fun run() {
+            refreshDynamicValues()
+            refreshHandler.postDelayed(this, refreshMinutes.coerceIn(1, 10) * 60_000L)
+        }
+    }
 
     // Cellular detail views (READ_PHONE_STATE-gated), refreshed on grant.
     private val cellularFields = mutableMapOf<String, Pair<String, TextView>>()
@@ -119,6 +147,13 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("settings", MODE_PRIVATE)
         keepRunningInBackground = prefs.getBoolean("keep_running", false)
+        refreshMinutes = prefs.getInt("refresh_minutes", 1).coerceIn(1, 10)
+        val themeRes = themeResFor(
+            prefs.getString("theme", null),
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        )
+        setTheme(themeRes)
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -150,6 +185,21 @@ class MainActivity : Activity() {
         }
         scrollView.addView(container)
         setContentView(scrollView)
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Platform Light theme leaves status icons white-on-white;
+            // request dark icons when the resolved theme is light. Must run
+            // after setContentView: insetsController is null before the
+            // decor view exists (crash seen on device).
+            val appearance = if (themeRes == android.R.style.Theme_Material_Light) {
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            } else {
+                0
+            }
+            val mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(appearance, mask)
+        }
 
         addSummarySection(container)
         addDeviceSection(container)
@@ -162,6 +212,7 @@ class MainActivity : Activity() {
         addSensorDataSection(container)
         addCameraSection(container)
         addInstalledAppsSection(container)
+        refreshHandler.postDelayed(refreshRunnable, refreshMinutes.coerceIn(1, 10) * 60_000L)
 
         // Android gates Wi-Fi SSID/BSSID behind location permission (or,
         // on Android 13+, NEARBY_WIFI_DEVICES). The Network section already
@@ -266,7 +317,297 @@ class MainActivity : Activity() {
             .setOnMenuItemClickListener { setAllSectionsExpanded(true); true }
         menu.add(0, MENU_COLLAPSE_ALL, 0, "Collapse All")
             .setOnMenuItemClickListener { setAllSectionsExpanded(false); true }
+        menu.add(0, MENU_SETTINGS, 0, "Settings")
+            .setOnMenuItemClickListener { showSettings(); true }
+        val exportMenu = menu.addSubMenu(0, MENU_EXPORT, 0, "Export as…")
+        exportMenu.add(0, MENU_EXPORT_MD, 0, "Markdown (.md)")
+            .setOnMenuItemClickListener { exportAll(ExportFormat.MD); true }
+        exportMenu.add(0, MENU_EXPORT_XML, 0, "XML (.xml)")
+            .setOnMenuItemClickListener { exportAll(ExportFormat.XML); true }
+        exportMenu.add(0, MENU_EXPORT_TXT, 0, "Text (.txt)")
+            .setOnMenuItemClickListener { exportAll(ExportFormat.TXT); true }
+        exportMenu.add(0, MENU_EXPORT_CSV, 0, "CSV (.csv)")
+            .setOnMenuItemClickListener { exportAll(ExportFormat.CSV); true }
+        exportMenu.add(0, MENU_EXPORT_PDF, 0, "PDF (.pdf)")
+            .setOnMenuItemClickListener { exportAll(ExportFormat.PDF); true }
         return true
+    }
+
+    // ------------------------------------------------------------------
+    // Settings — theme (system/dark/light), keep-running, refresh interval
+    // (1–10 minutes). Persisted in SharedPreferences "settings".
+    // ------------------------------------------------------------------
+
+    private fun showSettings() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = dp(16)
+            setPadding(pad, pad, pad, pad)
+        }
+        layout.addView(TextView(this).apply {
+            text = "Theme"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        val themeGroup = RadioGroup(this)
+        val themeButtons = listOf("system" to "System default", "dark" to "Dark", "light" to "Light")
+            .map { (value, label) ->
+                RadioButton(this).apply {
+                    text = label
+                    tag = value
+                }.also { themeGroup.addView(it) }
+            }
+        val currentTheme = prefs.getString("theme", "system") ?: "system"
+        themeButtons.firstOrNull { it.tag == currentTheme }?.isChecked = true
+        layout.addView(themeGroup)
+
+        layout.addView(TextView(this).apply {
+            text = "Re-check dynamic values every"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(16), 0, 0)
+        })
+        val intervalGroup = RadioGroup(this)
+        val intervalButtons = (1..10).map { mins ->
+            RadioButton(this).apply {
+                text = if (mins == 1) "Every 1 minute (default)" else "Every $mins minutes"
+                tag = mins
+            }.also { intervalGroup.addView(it) }
+        }
+        intervalButtons.firstOrNull { it.tag == refreshMinutes }?.isChecked = true
+        layout.addView(intervalGroup)
+
+        val keepCheck = CheckBox(this).apply {
+            text = "Keep running in background (sensor data keeps reporting)"
+            isChecked = keepRunningInBackground
+            setPadding(0, dp(12), 0, 0)
+        }
+        layout.addView(keepCheck)
+
+        AlertDialog.Builder(this)
+            .setTitle("Settings")
+            .setView(layout)
+            .setPositiveButton("Save") { _, _ ->
+                val newTheme = themeButtons.firstOrNull { it.isChecked }?.tag as? String ?: "system"
+                val newInterval = intervalButtons.firstOrNull { it.isChecked }?.tag as? Int ?: refreshMinutes
+                keepRunningInBackground = keepCheck.isChecked
+                val themeChanged = newTheme != currentTheme
+                prefs.edit()
+                    .putString("theme", newTheme)
+                    .putBoolean("keep_running", keepRunningInBackground)
+                    .putInt("refresh_minutes", newInterval)
+                    .apply()
+                refreshMinutes = newInterval.coerceIn(1, 10)
+                refreshHandler.removeCallbacks(refreshRunnable)
+                refreshHandler.postDelayed(refreshRunnable, refreshMinutes * 60_000L)
+                if (themeChanged) recreate()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------
+    // Dynamic refresh timer — battery, network, cellular, uptime and the
+    // dynamic Summary fields are re-read every refreshMinutes (1–10).
+    // Static Build/display/CPU/sensor-inventory fields are launch snapshots.
+    // ------------------------------------------------------------------
+
+    private fun refreshDynamicValues() {
+        refreshBatteryFields()
+        refreshConnectionType()
+        refreshWifiFields()
+        refreshCellularFields()
+        refreshSummaryDynamic()
+        uptimeView?.text = "Uptime: ${formatUptime(SystemClock.uptimeMillis())}"
+    }
+
+    private fun refreshConnectionType() {
+        val view = connectionTypeView ?: return
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val transports = mutableListOf<String>()
+        if (caps != null) {
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) transports += "wifi"
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) transports += "mobile"
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) transports += "ethernet"
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) transports += "bluetooth"
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transports += "vpn"
+        }
+        view.text = "Connection Type: " +
+            if (caps == null) "none" else transports.joinToString(", ").ifEmpty { "unknown" }
+    }
+
+    private fun refreshSummaryDynamic() {
+        try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memory = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memory)
+            setSummaryField("availRam", formatBytes(memory.availMem))
+            val stat = StatFs(Environment.getDataDirectory().path)
+            setSummaryField("diskFree", formatBytes(stat.availableBytes))
+            val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            setSummaryField(
+                "batteryHealth",
+                if (intent == null) "Unknown"
+                else batteryHealthLabel(intent.getIntExtra(BatteryManager.EXTRA_HEALTH, -1))
+            )
+            val display = (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
+                .getDisplay(Display.DEFAULT_DISPLAY)
+            setSummaryField("refresh", refreshSummaryValue(display))
+        } catch (e: Exception) {
+            // Dynamic refresh must never crash the UI; stale values remain.
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Export — all currently-collected fields (Summary + every section,
+    // reflecting collapsed/expanded UI state for System Features and
+    // sensor rows) to Markdown / XML / TXT / CSV / PDF in
+    // Downloads/SystemInfoExports (MediaStore on API 29+).
+    // ------------------------------------------------------------------
+
+    private enum class ExportFormat(val ext: String, val mime: String) {
+        MD("md", "text/markdown"),
+        XML("xml", "application/xml"),
+        TXT("txt", "text/plain"),
+        CSV("csv", "text/csv"),
+        PDF("pdf", "application/pdf")
+    }
+
+    private fun exportSections(): List<Pair<String, LinearLayout>> {
+        val result = mutableListOf<Pair<String, LinearLayout>>()
+        summaryBody?.let { result += "Summary" to it }
+        sections.forEach { result += it.title to it.body }
+        return result
+    }
+
+    private fun exportFields(body: View): List<Pair<String, String>> {
+        return collectBodyTexts(body).map { line ->
+            val idx = line.indexOf(": ")
+            if (idx > 0) line.substring(0, idx) to line.substring(idx + 2) else line to ""
+        }
+    }
+
+    private fun exportAll(format: ExportFormat) {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val fileName = "system-info_$stamp.${format.ext}"
+        val bytes = when (format) {
+            ExportFormat.MD -> buildMarkdown().toByteArray(Charsets.UTF_8)
+            ExportFormat.XML -> buildXml().toByteArray(Charsets.UTF_8)
+            ExportFormat.TXT -> buildTxt().toByteArray(Charsets.UTF_8)
+            ExportFormat.CSV -> buildCsv().toByteArray(Charsets.UTF_8)
+            ExportFormat.PDF -> buildPdf()
+        }
+        val (ok, msg) = saveBytesToDownloads(this, fileName, format.mime, bytes)
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
+    private fun buildTxt(): String = buildString {
+        for ((title, body) in exportSections()) {
+            append("# ").append(title).append("\n")
+            for ((label, value) in exportFields(body)) {
+                append(label).append(": ").append(value).append("\n")
+            }
+            append("\n")
+        }
+    }
+
+    private fun buildMarkdown(): String = buildString {
+        append("# System Info Export\n")
+        for ((title, body) in exportSections()) {
+            append("\n## ").append(title).append("\n\n")
+            for ((label, value) in exportFields(body)) {
+                append("- **").append(label).append(":** ")
+                    .append(value.replace("\n", "\n  ").replace("|", "\\|"))
+                    .append("\n")
+            }
+        }
+    }
+
+    private fun buildXml(): String = buildString {
+        append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<system-info>\n")
+        for ((title, body) in exportSections()) {
+            append("  <section name=\"").append(escapeXml(title, true)).append("\">\n")
+            for ((label, value) in exportFields(body)) {
+                append("    <field label=\"").append(escapeXml(label, true)).append("\">")
+                    .append(escapeXml(value, false)).append("</field>\n")
+            }
+            append("  </section>\n")
+        }
+        append("</system-info>\n")
+    }
+
+    private fun buildCsv(): String = buildString {
+        append("section,label,value\n")
+        for ((title, body) in exportSections()) {
+            for ((label, value) in exportFields(body)) {
+                append(csvCell(title)).append(",")
+                    .append(csvCell(label)).append(",")
+                    .append(csvCell(value)).append("\n")
+            }
+        }
+    }
+
+    private fun buildPdf(): ByteArray {
+        val doc = PdfDocument()
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 36f
+        val maxWidth = pageWidth - 2 * margin
+        val normal = Paint().apply {
+            textSize = 10f
+            isAntiAlias = true
+        }
+        val bold = Paint(normal).apply {
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 12f
+        }
+
+        val lines = mutableListOf<Pair<String, Boolean>>()
+        lines += "System Info Export" to true
+        for ((title, body) in exportSections()) {
+            lines += "" to false
+            lines += title to true
+            for ((label, value) in exportFields(body)) {
+                lines += "$label: $value".split("\n").map { it to false }
+            }
+        }
+
+        var pageNum = 0
+        var page: PdfDocument.Page? = null
+        var canvas: Canvas? = null
+        var y = margin + 12f
+        fun newPage() {
+            page?.let { doc.finishPage(it) }
+            pageNum++
+            val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create()
+            page = doc.startPage(info)
+            canvas = page!!.canvas
+            y = margin + 12f
+        }
+        newPage()
+        for ((line, isHeader) in lines) {
+            val paint = if (isHeader) bold else normal
+            val lineHeight = paint.textSize + 4f
+            var rest = line
+            while (true) {
+                if (y + lineHeight > pageHeight - margin) newPage()
+                if (rest.isEmpty()) {
+                    y += lineHeight
+                    break
+                }
+                val count = paint.breakText(rest, true, maxWidth, null)
+                canvas?.drawText(rest.substring(0, count), margin, y, paint)
+                y += lineHeight
+                if (count >= rest.length) break
+                rest = rest.substring(count)
+            }
+        }
+        page?.let { doc.finishPage(it) }
+        val out = ByteArrayOutputStream()
+        doc.writeTo(out)
+        doc.close()
+        return out.toByteArray()
     }
 
     private fun addField(container: LinearLayout, label: String, value: String): TextView {
@@ -552,7 +893,7 @@ class MainActivity : Activity() {
             listOfNotNull(System.getProperty("java.vm.name"), System.getProperty("java.vm.version"))
                 .joinToString(" ").ifEmpty { "Unavailable" }
         )
-        addField(body, "Uptime", formatUptime(SystemClock.uptimeMillis()))
+        uptimeView = addField(body, "Uptime", formatUptime(SystemClock.uptimeMillis()))
     }
 
     /** Heuristic emulator check, mirroring the old device_info_plus logic. */
@@ -651,28 +992,53 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------
 
     private fun addBatterySection(container: LinearLayout) {
+        val body = addSection(container, "Battery")
+        fun register(key: String, label: String) {
+            val view = addField(body, label, "…")
+            batteryViews[key] = label to view
+        }
+        register("level", "Level")
+        register("state", "State")
+        register("health", "Health")
+        register("temperature", "Temperature")
+        register("voltage", "Voltage")
+        register("technology", "Technology")
+        register("plugged", "Plugged")
+        refreshBatteryFields()
+    }
+
+    private fun setBatteryField(key: String, value: String) {
+        batteryViews[key]?.let { (label, view) -> view.text = "$label: $value" }
+    }
+
+    private fun refreshBatteryFields() {
         val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         fun extraInt(name: String, default: Int): Int = intent?.getIntExtra(name, default) ?: default
         val level = extraInt(BatteryManager.EXTRA_LEVEL, -1)
         val scale = extraInt(BatteryManager.EXTRA_SCALE, -1)
         val tempTenths = extraInt(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
         val voltage = extraInt(BatteryManager.EXTRA_VOLTAGE, -1)
-        val body = addSection(container, "Battery")
-        addField(body, "Level", if (level >= 0 && scale > 0) "${level * 100 / scale}%" else "Unknown")
-        addField(body, "State", batteryStatusLabel(extraInt(BatteryManager.EXTRA_STATUS, -1)))
-        addField(
-            body, "Health",
+        setBatteryField(
+            "level",
+            if (level >= 0 && scale > 0) "${level * 100 / scale}%" else "Unknown"
+        )
+        setBatteryField("state", batteryStatusLabel(extraInt(BatteryManager.EXTRA_STATUS, -1)))
+        setBatteryField(
+            "health",
             if (intent == null) "Unknown" else batteryHealthLabel(extraInt(BatteryManager.EXTRA_HEALTH, -1))
         )
-        addField(
-            body, "Temperature",
+        setBatteryField(
+            "temperature",
             if (tempTenths == Int.MIN_VALUE) "Unavailable"
             else String.format(Locale.US, "%.1f °C", tempTenths / 10.0)
         )
-        addField(body, "Voltage", if (voltage > 0) "$voltage mV" else "Unavailable")
-        addField(body, "Technology", intent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orUnavailable())
-        addField(
-            body, "Plugged",
+        setBatteryField("voltage", if (voltage > 0) "$voltage mV" else "Unavailable")
+        setBatteryField(
+            "technology",
+            intent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orUnavailable()
+        )
+        setBatteryField(
+            "plugged",
             if (intent == null) "Unavailable" else pluggedLabel(extraInt(BatteryManager.EXTRA_PLUGGED, 0))
         )
     }
@@ -696,7 +1062,7 @@ class MainActivity : Activity() {
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transports += "vpn"
         }
         val body = addSection(container, "Network")
-        addField(
+        connectionTypeView = addField(
             body, "Connection Type",
             if (caps == null) "none" else transports.joinToString(", ").ifEmpty { "unknown" }
         )
@@ -1123,6 +1489,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         stopAllSensorData()
         sensorHandler.removeCallbacksAndMessages(null)
+        refreshHandler.removeCallbacks(refreshRunnable)
         super.onDestroy()
     }
 
@@ -1467,4 +1834,63 @@ internal fun formatRefreshRates(rates: FloatArray): String {
         .distinct().sorted()
     if (tenths.isEmpty()) return "Unavailable"
     return tenths.joinToString(", ") { formatRefreshRate(it / 10f) }
+}
+
+/** Settings theme pref → platform theme resource. Null/unknown = system. */
+internal fun themeResFor(pref: String?, nightMode: Boolean): Int = when (pref) {
+    "light" -> android.R.style.Theme_Material_Light
+    "dark" -> android.R.style.Theme_Material
+    else -> if (nightMode) android.R.style.Theme_Material else android.R.style.Theme_Material_Light
+}
+
+internal fun escapeXml(s: String, attribute: Boolean): String {
+    val escaped = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return if (attribute) escaped.replace("\"", "&quot;") else escaped
+}
+
+internal fun csvCell(s: String): String = "\"" + s.replace("\"", "\"\"") + "\""
+
+/**
+ * Writes [bytes] to Downloads/SystemInfoExports (API 29+ via MediaStore,
+ * no storage permission) or the app-specific external dir on older APIs.
+ * Shared by export (MainActivity); APK backup has its own saver.
+ */
+internal fun saveBytesToDownloads(
+    context: Context,
+    fileName: String,
+    mimeType: String,
+    bytes: ByteArray
+): Pair<Boolean, String> {
+    return try {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(
+                    MediaStore.Downloads.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/SystemInfoExports"
+                )
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return false to "Could not create file in Downloads"
+            val written = resolver.openOutputStream(uri)?.use { out ->
+                out.write(bytes)
+                bytes.size
+            } ?: 0
+            if (written <= 0) {
+                false to "Export failed: nothing was written"
+            } else {
+                true to "Saved to Downloads/SystemInfoExports/$fileName"
+            }
+        } else {
+            val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "SystemInfoExports")
+                .apply { mkdirs() }
+            val dest = File(dir, fileName)
+            dest.writeBytes(bytes)
+            true to "Saved to ${dest.absolutePath}"
+        }
+    } catch (e: Exception) {
+        false to "Export failed: ${e.message}"
+    }
 }

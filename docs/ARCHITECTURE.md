@@ -74,6 +74,10 @@ the action bar (device-verified on Android 16).
 | `netmaskFromPrefix(Int)` / `broadcastFromIpv4(String,Int)` | CIDR prefix → dotted netmask / broadcast address; invalid → `Unavailable`. Internal, unit-tested. |
 | `formatRefreshRate(Float)` / `formatRefreshRates(FloatArray)` | `120.00001f` → `120 Hz` (0.1 Hz precision, deduped/sorted). Internal, unit-tested. |
 | `cameraFacingLabel(Int)` / `sensorTypeLabel(Int)` | Lens-facing / sensor-type ints → labels (`type N` fallback). Internal, unit-tested. |
+| `themeResFor(pref, night)` | Settings theme pref + night-mode → platform theme resource. Internal, unit-tested. |
+| `escapeXml(s, attr)` / `csvCell(s)` | Export escaping (XML text/attrs, CSV quoting). Internal, unit-tested. |
+| `saveBytesToDownloads(...)` | Writes export bytes to Downloads/SystemInfoExports (MediaStore API 29+; app-specific dir below). |
+| `showSettings()` / `refreshDynamicValues()` / `exportAll(format)` | Settings dialog; timer tick (battery/network/cellular/uptime/Summary dynamics); MD/XML/TXT/CSV/PDF builders + PDF painter. |
 
 ## 4. Location permission flow (Network section)
 
@@ -92,6 +96,32 @@ the action bar (device-verified on Android 16).
 
 There is no re-ask button or Settings intent; relaunching re-requests while
 ungranted. Connection Type needs no permission and is always populated.
+
+### 4.1 Settings & refresh timer
+
+`SharedPreferences("settings")`: `theme` (`system` default/`dark`/`light`),
+`keep_running` (default false), `refresh_minutes` (default 1, clamped 1–10).
+Theme resolves via `themeResFor` + `setTheme` before content; light status/
+nav-bar icons are requested via `WindowInsetsController` **after**
+`setContentView` (calling it earlier NPEs — decor view doesn't exist yet;
+found by device testing). A `Handler` timer fires every `refresh_minutes`:
+re-reads battery fields, connection type, Wi-Fi rows, cellular rows, uptime,
+and Summary dynamics (available RAM, disk free, battery health, refresh
+rate). Sensor Data streams are event-driven separately (§5.9) and unaffected.
+Saving interval restarts the timer; changing theme recreates the Activity.
+`AppsActivity` applies the same theme pref.
+
+### 4.2 Export (overflow menu → Export as…)
+
+Exports every field's current on-screen text (Summary + all section bodies
+via `collectBodyTexts`, buttons excluded) — so folded System Features and
+off sensor rows export their current lines. Formats: **MD** (`#` title,
+`##` sections, `- **Label:** value`), **XML** (`<section><field label>`),
+**TXT** (`# Section` + `Label: value` lines), **CSV** (`section,label,value`
+quoted), **PDF** (`PdfDocument`, A4, bold section headers, wrapped lines,
+paginated). Files `system-info_yyyyMMdd_HHmmss.<ext>` are written to
+`Downloads/SystemInfoExports` via MediaStore (API 29+, no permission) or the
+app-specific external directory on older APIs; a Toast confirms the path.
 
 ## 5. Section field inventory (native sources)
 
@@ -357,8 +387,8 @@ sticky battery intent, `/proc`+`/sys` file reads.
 Build: `cd android` then `.\gradlew.bat assembleDebug|assembleRelease|bundleRelease`
 (or open `android/` in Android Studio). Tests: `.\gradlew.bat testDebugUnitTest`
 (JVM unit tests for the pure helpers in `SystemInfoHelpersTest.kt`; no
-instrumented tests; 19 tests). Measured after the on-device expansion:
-debug APK ~1.01 MB, signed release APK ~0.20 MB (R8 minify).
+instrumented tests; 22 tests). Measured after the on-device expansion:
+debug APK ~1.05 MB, signed release APK ~0.22 MB (R8 minify).
 
 ## 9. Migration deltas vs the Flutter implementation (2026-12-19)
 

@@ -37,7 +37,8 @@ hardware/OS information about the device it runs on: device/build
 identifiers, display metrics, battery, network/Wi-Fi details, and
 CPU/kernel info, sensor and camera inventories, and an installed-apps
 browser — 101 section fields plus a 22-field Summary box, in 9 collapsible
-sections plus live sensor rows in the Sensor Data section.
+sections plus live sensor rows in the Sensor Data section. The ⋮ menu
+offers Expand/Collapse All, Settings, and Export (Markdown/XML/Text/CSV/PDF).
 
 It exists because the author reviews devices (e.g. projectors) and found
 manufacturers sometimes lie about specifications; the app shows the *actual*
@@ -136,6 +137,10 @@ when the location-permission result arrives.
 | `setSectionExpanded` / `setAllSectionsExpanded` | Toggle one/all section bodies (collapsed by default) + header arrow. |
 | `collectBodyTexts` / `copySection` | Section copy: untagged TextViews under a body → clipboard + toast. |
 | `networkTypeLabel` / `phoneTypeLabel` / `simStateLabel` | Telephony ints → labels (2G/3G/4G/5G, GSM/CDMA/SIP, SIM states). Internal + unit-tested. |
+| `showSettings()` | Settings dialog: theme, refresh interval 1–10 min, keep-running. Persists to `settings` prefs. |
+| `refreshDynamicValues()` + `refresh*Fields()` | Timer tick: battery, connection type, Wi-Fi, cellular, uptime, summary dynamics. |
+| `exportAll(ExportFormat)` + builders | MD/XML/TXT/CSV/PDF export of current UI texts to `Downloads/SystemInfoExports`. |
+| `themeResFor` / `escapeXml` / `csvCell` / `saveBytesToDownloads` | Theme resolution + export escaping/saving. Internal + unit-tested (pure ones). |
 
 ## 7. Hard invariants & contracts
 
@@ -202,6 +207,17 @@ when the location-permission result arrives.
    action bar (top) and navigation bar (bottom) on API 35+ (classic opt-out
    kept for API 30–34). Verified on Android 16: without this the first rows
    hide behind the action bar. Do not remove the padding block.
+10. **Settings, refresh timer & export.** Prefs (`settings`): `theme`
+    (`system`/`dark`/`light`, default system), `keep_running` (default
+    false), `refresh_minutes` (default 1, clamped 1–10). Theme applies via
+    `setTheme(themeResFor(...))` before `setContentView`; status-bar icon
+    appearance must be set **after** `setContentView` (`insetsController`
+    is null before the decor view exists — crash seen on device). The timer
+    re-reads only dynamic values (battery, connection type, Wi-Fi, cellular,
+    uptime, Summary RAM/disk/health/refresh); everything else is a launch
+    snapshot. Export reflects current on-screen texts (folded System
+    Features/sensor rows export their current lines) to
+    `Downloads/SystemInfoExports`.
 
 ## 8. Recipes for common changes
 
@@ -374,3 +390,10 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   base-only). No `QUERY_ALL_PACKAGES` (Play-restricted) — the list follows
   Android package visibility (97 apps on the test device). `.aab` backup
   is not possible from an installed app. Device-verified search + backup.
+- **2026-12-19 — Settings, refresh timer & export.** Overflow menu gains
+  Settings (theme system/dark/light with status-bar icon fix, keep-running,
+  refresh interval 1–10 min — all persisted) and Export as… (MD/XML/TXT/CSV/
+  PDF to `Downloads/SystemInfoExports`, verified on device). Dynamic values
+  (battery, network, cellular, uptime, Summary RAM/disk/health/refresh)
+  re-check on the timer (device-verified 60 s tick). One crash found by
+  device testing and fixed: `insetsController` before decor view existed.
