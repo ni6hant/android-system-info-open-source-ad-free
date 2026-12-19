@@ -16,7 +16,8 @@ One Activity, one scrollable column, launch-time snapshot data.
 MainActivity : Activity   (manifest theme @android:style/Theme.Material, label "System Info")
 └── ScrollView
     └── LinearLayout (vertical, 16dp padding)       built in onCreate()
-    ├── Summary box (always visible, 22 headline fields, not collapsible)
+    ├── Summary box (always visible, 19 headline fields, not collapsible;
+    │   RAM/Swap/Storage shown as capacity bars)
     └── 8 collapsible sections (collapsed by default; header tap toggles,
         overflow menu Expand/Collapse All, per-section Copy button)
         ├── TextView "Device"  + 40 field rows
@@ -77,6 +78,7 @@ the action bar (device-verified on Android 16).
 | `themeResFor(pref, night)` | Settings theme pref + night-mode → platform theme resource. Internal, unit-tested. |
 | `escapeXml(s, attr)` / `csvCell(s)` | Export escaping (XML text/attrs, CSV quoting). Internal, unit-tested. |
 | `saveBytesToDownloads(...)` | Writes export bytes to Downloads/SystemInfoExports (MediaStore API 29+; app-specific dir below). |
+| `addCapacityBar` / `updateCapacityBar` / `capacityPercent` | Summary capacity bars: green RAM / amber Swap / blue Storage fill = used fraction on grey rounded track; text keeps used/total/free/% numbers. Percent helper internal + unit-tested. |
 | `showSettings()` / `refreshDynamicValues()` / `exportAll(format)` | Settings dialog; timer tick (battery/network/cellular/uptime/Summary dynamics); MD/XML/TXT/CSV/PDF builders + PDF painter. |
 
 ## 4. Location permission flow (Network section)
@@ -106,8 +108,8 @@ nav-bar icons are requested via `WindowInsetsController` **after**
 `setContentView` (calling it earlier NPEs — decor view doesn't exist yet;
 found by device testing). A `Handler` timer fires every `refresh_minutes`:
 re-reads battery fields, connection type, Wi-Fi rows, cellular rows, uptime,
-and Summary dynamics (available RAM, disk free, battery health, refresh
-rate). Sensor Data streams are event-driven separately (§5.9) and unaffected.
+and Summary dynamics (RAM/swap/storage capacity bars, battery health,
+refresh rate). Sensor Data streams are event-driven separately (§5.9) and unaffected.
 Saving interval restarts the timer; changing theme recreates the Activity.
 `AppsActivity` applies the same theme pref.
 

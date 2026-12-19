@@ -36,7 +36,7 @@ Android** app (Kotlin, framework Views only) that displays detailed
 hardware/OS information about the device it runs on: device/build
 identifiers, display metrics, battery, network/Wi-Fi details, and
 CPU/kernel info, sensor and camera inventories, and an installed-apps
-browser — 101 section fields plus a 22-field Summary box, in 9 collapsible
+browser — 101 section fields plus a 19-field Summary box, in 9 collapsible
 sections plus live sensor rows in the Sensor Data section. The ⋮ menu
 offers Expand/Collapse All, Settings, and Export (Markdown/XML/Text/CSV/PDF).
 
@@ -141,6 +141,7 @@ when the location-permission result arrives.
 | `refreshDynamicValues()` + `refresh*Fields()` | Timer tick: battery, connection type, Wi-Fi, cellular, uptime, summary dynamics. |
 | `exportAll(ExportFormat)` + builders | MD/XML/TXT/CSV/PDF export of current UI texts to `Downloads/SystemInfoExports`. |
 | `themeResFor` / `escapeXml` / `csvCell` / `saveBytesToDownloads` | Theme resolution + export escaping/saving. Internal + unit-tested (pure ones). |
+| `addCapacityBar` / `updateCapacityBar` / `capacityPercent` | Summary RAM (green) / Swap (amber) / Storage (blue) bars: used-of-total fill + numbers; percent helper unit-tested. |
 
 ## 7. Hard invariants & contracts
 
@@ -397,3 +398,8 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   (battery, network, cellular, uptime, Summary RAM/disk/health/refresh)
   re-check on the timer (device-verified 60 s tick). One crash found by
   device testing and fixed: `insetsController` before decor view existed.
+- **2026-12-19 — Summary capacity bars.** Summary RAM/Swap/Storage are now
+  coloured progress bars (used-of-total fill on a grey track) with the
+  numbers retained (`X used of Y (Z% used · W free)`); Device section keeps
+  the exact text fields. Bars refresh with the settings timer;
+  `capacityPercent` is unit-tested.

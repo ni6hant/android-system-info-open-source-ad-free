@@ -50,8 +50,10 @@ section has a **Copy** button. The ⋮ menu also has **Settings** (theme:
 system/dark/light; keep-running-in-background; how often dynamic values
 re-check, 1–10 minutes — 1 by default) and **Export as…** (Markdown, XML,
 Text, CSV or PDF of everything on screen, saved to
-`Downloads/SystemInfoExports`). Battery, network, cellular, uptime and the
-Summary's RAM/disk/health/refresh values update on that timer; everything
+`Downloads/SystemInfoExports`). In the Summary, RAM (green), Swap (amber)
+and Storage (blue) are shown as capacity bars — filled = used, with the
+numbers right above them. Battery, network, cellular, uptime and the
+Summary's bars/health/refresh values update on that timer; everything
 else is read when the app opens:
 
 | Section | What's inside |

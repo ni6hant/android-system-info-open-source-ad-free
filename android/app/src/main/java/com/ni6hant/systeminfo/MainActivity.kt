@@ -21,6 +21,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.graphics.Typeface
@@ -103,6 +104,18 @@ class MainActivity : Activity() {
     // Always-visible Summary box: dynamic fields keyed for timer refresh.
     private val summaryViews = mutableMapOf<String, Pair<String, TextView>>()
     private var summaryBody: LinearLayout? = null
+
+    // Summary capacity bars (RAM / Swap / Storage), refreshed by the timer.
+    private data class CapacityBar(
+        val label: String,
+        val valueView: TextView,
+        val fill: View,
+        val spacer: View
+    )
+
+    private var ramBar: CapacityBar? = null
+    private var swapBar: CapacityBar? = null
+    private var storageBar: CapacityBar? = null
 
     // Dynamic-value views re-checked on the settings refresh timer.
     private val batteryViews = mutableMapOf<String, Pair<String, TextView>>()
@@ -442,9 +455,17 @@ class MainActivity : Activity() {
             val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val memory = ActivityManager.MemoryInfo()
             am.getMemoryInfo(memory)
-            setSummaryField("availRam", formatBytes(memory.availMem))
+            updateCapacityBar(ramBar, memory.totalMem - memory.availMem, memory.totalMem)
             val stat = StatFs(Environment.getDataDirectory().path)
-            setSummaryField("diskFree", formatBytes(stat.availableBytes))
+            updateCapacityBar(storageBar, stat.totalBytes - stat.availableBytes, stat.totalBytes)
+            val memInfoNow = try {
+                parseMemInfo(File("/proc/meminfo").readText())
+            } catch (e: Exception) {
+                emptyMap()
+            }
+            val swapTotalNow = memInfoNow["SwapTotal"]?.let { it * 1024 } ?: 0L
+            val swapFreeNow = memInfoNow["SwapFree"]?.let { it * 1024 } ?: 0L
+            updateCapacityBar(swapBar, swapTotalNow - swapFreeNow, swapTotalNow)
             val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             setSummaryField(
                 "batteryHealth",
@@ -704,12 +725,14 @@ class MainActivity : Activity() {
             box, "Name",
             Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME).orUnavailable()
         )
-        addField(box, "Physical RAM Size", formatBytes(memory.totalMem))
-        addSummaryField("availRam", "Available RAM", formatBytes(memory.availMem))
-        addField(box, "Swap Total", memInfo["SwapTotal"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
-        addField(box, "Swap Free", memInfo["SwapFree"]?.let { formatBytes(it * 1024) } ?: "Unavailable")
-        addSummaryField("diskFree", "Free Disk Size", formatBytes(stat.availableBytes))
-        addField(box, "Total Disk Size", formatBytes(stat.totalBytes))
+        ramBar = addCapacityBar(box, "RAM", Color.rgb(76, 175, 80))
+        updateCapacityBar(ramBar, memory.totalMem - memory.availMem, memory.totalMem)
+        swapBar = addCapacityBar(box, "Swap", Color.rgb(255, 152, 0))
+        val swapTotalBytes = memInfo["SwapTotal"]?.let { it * 1024 } ?: 0L
+        val swapFreeBytes = memInfo["SwapFree"]?.let { it * 1024 } ?: 0L
+        updateCapacityBar(swapBar, swapTotalBytes - swapFreeBytes, swapTotalBytes)
+        storageBar = addCapacityBar(box, "Storage", Color.rgb(33, 150, 243))
+        updateCapacityBar(storageBar, stat.totalBytes - stat.availableBytes, stat.totalBytes)
         addField(box, "Physical Resolution", "${dm.widthPixels} x ${dm.heightPixels} px")
         addSummaryField("refresh", "Refresh Rate", refreshSummaryValue(display))
         addField(
@@ -732,6 +755,60 @@ class MainActivity : Activity() {
         addField(box, "Accelerometer", sensorAvailable(Sensor.TYPE_ACCELEROMETER))
         addField(box, "SIM Slots", simSlotsSummary())
         addField(box, "Cellular Tech", cellularTechSummary())
+    }
+
+    // Capacity bar: "Label: X used of Y (Z% used · W free)" + coloured fill
+    // whose width is the used fraction, on a grey rounded track.
+    private fun roundedBarDrawable(color: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(6).toFloat()
+        setColor(color)
+    }
+
+    private fun addCapacityBar(container: LinearLayout, label: String, color: Int): CapacityBar {
+        val valueView = TextView(this).apply {
+            text = "$label: …"
+            textSize = 14f
+            setPadding(0, 0, 0, dp(4))
+            setTextIsSelectable(true)
+        }
+        val fill = View(this).apply { background = roundedBarDrawable(color) }
+        val spacer = View(this)
+        val barRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = roundedBarDrawable(Color.rgb(96, 96, 96))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(12)
+            ).apply { bottomMargin = dp(10) }
+            fill.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0f)
+            spacer.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            addView(fill)
+            addView(spacer)
+        }
+        container.addView(valueView)
+        container.addView(barRow)
+        return CapacityBar(label, valueView, fill, spacer)
+    }
+
+    private fun updateCapacityBar(bar: CapacityBar?, used: Long, total: Long) {
+        if (bar == null) return
+        if (total <= 0) {
+            bar.valueView.text = "${bar.label}: Unavailable"
+            (bar.fill.layoutParams as LinearLayout.LayoutParams).weight = 0f
+            (bar.spacer.layoutParams as LinearLayout.LayoutParams).weight = 1f
+            bar.fill.requestLayout()
+            return
+        }
+        val usedClamped = used.coerceIn(0, total)
+        val pct = capacityPercent(usedClamped, total)
+        bar.valueView.text =
+            "${bar.label}: ${formatBytes(usedClamped)} used of ${formatBytes(total)} " +
+                "($pct% used · ${formatBytes(total - usedClamped)} free)"
+        val fraction = usedClamped.toFloat() / total.toFloat()
+        (bar.fill.layoutParams as LinearLayout.LayoutParams).weight = fraction
+        (bar.spacer.layoutParams as LinearLayout.LayoutParams).weight = (1f - fraction).coerceAtLeast(0f)
+        bar.fill.requestLayout()
     }
 
     private fun refreshSummaryValue(display: Display?): String {
@@ -1630,6 +1707,13 @@ private fun Array<String>?.orUnavailableJoined(): String =
 // Pure helpers below are internal (not private) so JVM unit tests in the
 // same module can exercise them. They have no Android dependencies.
 // ----------------------------------------------------------------------
+
+/** Used/total → whole percent 0..100 (total ≤ 0 → 0, used clamped to total). */
+internal fun capacityPercent(used: Long, total: Long): Int {
+    if (total <= 0) return 0
+    val clamped = used.coerceIn(0, total)
+    return ((clamped * 100) / total).toInt()
+}
 
 /** Bytes → "120.0 GB" (1024-based). */
 internal fun formatBytes(bytes: Long): String {

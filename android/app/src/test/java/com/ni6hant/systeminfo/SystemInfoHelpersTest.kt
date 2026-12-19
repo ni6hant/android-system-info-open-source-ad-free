@@ -263,6 +263,19 @@ class SystemInfoHelpersTest {
     }
 
     @Test
+    fun `capacityPercent handles fractions and edges`() {
+        assertEquals(0, capacityPercent(0, 100))
+        assertEquals(50, capacityPercent(50, 100))
+        assertEquals(33, capacityPercent(1, 3))
+        assertEquals(100, capacityPercent(100, 100))
+        assertEquals(100, capacityPercent(150, 100)) // clamped to total
+        assertEquals(0, capacityPercent(-5, 100))
+        assertEquals(0, capacityPercent(10, 0))
+        assertEquals(0, capacityPercent(10, -1))
+        assertEquals(48, capacityPercent(2_600, 5_400))
+    }
+
+    @Test
     fun `formatRefreshRates dedupes and sorts numerically`() {
         assertEquals("60 Hz, 90 Hz, 120 Hz", formatRefreshRates(floatArrayOf(120f, 60f, 120f, 90f)))
         assertEquals("120 Hz", formatRefreshRates(floatArrayOf(120.00001f, 120f)))
