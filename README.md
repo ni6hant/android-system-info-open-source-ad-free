@@ -3,14 +3,16 @@
 **Open-source, ad-free, no payments, and completely offline.**
 
 System Info shows the real specifications of the Android device you are
-holding — close to a hundred values in one simple screen. No ads, no
+holding — 88 values in one simple screen. No ads, no
 paywalls, no nagging popups, no privacy-invasive permissions, no account,
 no tracking. Just open it and know your device.
 
 > **Native rewrite (2026-12-19):** the app was rebuilt from Flutter into a
 > tiny native Android app — a single Kotlin `Activity`, framework APIs only,
 > zero third-party dependencies. It shows the same system information as
-> before. The one deliberate trade-off for being as small as possible: the
+> before — expanded after on-device testing to 88 fields in 7 sections
+> (sensors and cameras included). The one deliberate trade-off for being as
+> small as possible: the
 > old per-field explanation popups are gone. Everything else — offline,
 > ad-free, honest raw values — is unchanged.
 
@@ -39,7 +41,7 @@ That goal shapes the details you will notice:
 
 ## What it shows
 
-One scrollable screen, five sections:
+One scrollable screen, seven sections:
 
 | Section | What's inside |
 |---|---|
@@ -111,9 +113,10 @@ Notes:
   those rows may show *Unavailable* even after granting location. The
   previous Flutter app had a separate "network info missing on Play Store
   builds" bug (with a temporary debug-error card); that code was removed
-  with the native rewrite, and the new native network path still needs
-  validation on a release-signed build on a real device before anyone
-  declares the issue closed.
+  with the native rewrite. The native network path was verified on a real
+  Android 16 device during development (grant and deny flows, signed
+  release build), but the specific values shown remain device- and
+  Android-version-dependent.
 - **CPU details often show *Unavailable*.** Android blocks apps from reading
   parts of `/proc` and `/sys` on modern devices; that's the OS saying no,
   not an app bug.

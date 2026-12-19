@@ -39,10 +39,18 @@ follow configuration changes (rotation, font scale) on recreation.
 | `addField(container, label, value)` | Row `TextView`: `"Label: value"`, 14sp, wraps, selectable (long-press copy), 6dp bottom padding. |
 | `addWifiField(container, key, label)` | Row registered in `wifiFields[key] = label to view` for permission refresh. |
 | `setWifiField(key, value)` | Rewrites one registered row as `Label: value`. |
-| `setAllWifiFields(value)` | Rewrites all seven Wi-Fi rows (denied/unavailable states). |
+| `setAllWifiFields(value)` | Rewrites all ten Wi-Fi detail rows (denied/unavailable states). |
 | `dp(Int)` | dp → px via `displayMetrics.density`. |
 
 No XML layouts, no custom styles/drawables beyond launcher mipmaps.
+
+**Edge-to-edge handling (`onCreate`):** on API 35+ (where
+`setDecorFitsSystemWindows(true)` is ignored) the `ScrollView` is padded by
+framework `status_bar_height` dimen + theme `actionBarSize` (top) and
+`navigation_bar_height` dimen (bottom), so content starts below the bars;
+on API 30–34 the classic `setDecorFitsSystemWindows(true)` opt-out is used;
+below 30 the default already fits. Without this the first rows hide behind
+the action bar (device-verified on Android 16).
 
 ## 3. Formatting helpers
 
@@ -64,10 +72,12 @@ No XML layouts, no custom styles/drawables beyond launcher mipmaps.
 ## 4. Location permission flow (Network section)
 
 1. `onCreate` → `addNetworkSection()` → `refreshWifiFields()`.
-2. Neither grant → all seven Wi-Fi rows read `Location permission denied`;
+2. Neither grant → all ten Wi-Fi detail rows read `Location permission denied`;
    `onCreate` then requests `ACCESS_FINE_LOCATION` + `ACCESS_COARSE_LOCATION`,
    plus `NEARBY_WIFI_DEVICES` on API 33+ (request code 1). "Granted" means
    fine location **or** (API 33+) nearby-Wi-Fi — see `wifiAccessGranted()`.
+   On API 33+ the system shows the location and nearby-devices dialogs
+   sequentially (observed on device); either grant refreshes the rows.
 3. `onRequestPermissionsResult(1)` → `refreshWifiFields()` again:
    - still denied → rows stay `Location permission denied`;
    - granted but `WifiManager.connectionInfo` is null, SSID empty, or
@@ -79,10 +89,11 @@ ungranted. Connection Type needs no permission and is always populated.
 
 ## 5. Section field inventory (native sources)
 
-Labels match the Flutter app's 57 fields. Every value is a launch snapshot
+Labels carry over from the Flutter app's original 57 fields, plus the
+expansion fields below (88 total). Every value is a launch snapshot
 except Display (configuration-driven).
 
-### 5.1 Device — `Build.*` + framework services (32 fields)
+### 5.1 Device — `Build.*` + framework services (40 fields)
 
 | Label | Source |
 |---|---|
@@ -127,7 +138,7 @@ except Display (configuration-driven).
 | VM Runtime | `java.vm.name` + `java.vm.version` system properties |
 | Uptime | `SystemClock.uptimeMillis()` → `formatUptime` |
 
-### 5.2 Display — `DisplayMetrics` + `Configuration` (8 fields, top-level section)
+### 5.2 Display — `DisplayMetrics` + `Configuration` (15 fields, top-level section)
 
 | Label | Source |
 |---|---|
@@ -147,7 +158,7 @@ except Display (configuration-driven).
 | Screen Diagonal | `sqrt((w/xdpi)² + (h/ydpi)²)` inches, `%.2f in`; non-positive dpi → `Unavailable` |
 | OpenGL ES Version | `ActivityManager.deviceConfigurationInfo.reqGlEsVersion` → `glEsVersionString` |
 
-### 5.3 Battery — sticky intent snapshot (2 fields)
+### 5.3 Battery — sticky intent snapshot (7 fields)
 
 `registerReceiver(null, ACTION_BATTERY_CHANGED)` read once in `onCreate`:
 
@@ -161,7 +172,7 @@ except Display (configuration-driven).
 | Technology | `EXTRA_TECHNOLOGY` (e.g. `Li-poly`) |
 | Plugged | `EXTRA_PLUGGED` bitmask → `pluggedLabel` (`AC, USB, Wireless, Dock` / `Not plugged`) |
 
-### 5.4 Network — `ConnectivityManager` + `WifiManager` + `NetworkInterface` (8 fields)
+### 5.4 Network — `ConnectivityManager` + `WifiManager` + `NetworkInterface` (11 fields)
 
 | Label | Source / fallback |
 |---|---|
@@ -181,7 +192,7 @@ Deprecated-API note: `connectionInfo`/`dhcpInfo` are deprecated since
 API 31 and may return redacted/zero values on newer Android versions
 despite permission (see AGENTS.md §9.1). IPv6 enumeration needs no permission.
 
-### 5.5 CPU — kernel files via `getCpuInfo()` (7 fields)
+### 5.5 CPU — kernel files via `getCpuInfo()` (11 fields)
 
 Same keys/sources/formatting as the Flutter era's Kotlin channel handler,
 now a plain internal function (no platform channel):
@@ -293,7 +304,7 @@ debug APK ~1.01 MB, signed release APK ~0.20 MB (R8 minify).
 | Battery | Level snapshot, State live stream (never disposed) | Both snapshot at launch |
 | System Features | Collapsible bulleted sublist (`InfoCardList`) | One multiline row |
 | CPU data path | MethodChannel `com.ni6hant.systeminfo/cpu` → Kotlin | Internal `getCpuInfo()` function, same sources/formatting |
-| Network Play-Store bug | Debug Error card + `_networkError` mitigation | Removed with rewrite; native path needs release-device validation (AGENTS.md §9.1) |
+| Network Play-Store bug | Debug Error card + `_networkError` mitigation | Removed with rewrite; native path device-validated on Android 16 (grant + deny flows, subnet via prefix fallback) but values remain device/version-dependent (§5.4, AGENTS.md §9.1) |
 | Permissions | + `CHANGE_NETWORK_STATE`, `READ_PHONE_STATE`, telephony feature, `PROCESS_TEXT` queries, install-packages strip | Fine/coarse location, network/wifi state, `INTERNET` only |
 | Versioning | `pubspec.yaml` `1.0.0+13` → Flutter versionCode/Name | `app/build.gradle.kts` `1.0.0`/`13` (next upload ≥14) |
 | minSdk | `flutter.minSdkVersion` (unpinned) | 24 pinned |

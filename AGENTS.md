@@ -69,7 +69,7 @@ security patch date, …) simply and offline. Full story in [README.md](README.m
 | Path | What it is | Edit? |
 |---|---|---|
 | `android/app/src/main/java/com/ni6hant/systeminfo/MainActivity.kt` | **The entire app**: UI construction, all seven sections, native CPU reader (`getCpuInfo()`), formatting helpers. | Yes — main work happens here |
-| `android/app/src/test/java/com/ni6hant/systeminfo/SystemInfoHelpersTest.kt` | JVM unit tests for the pure helpers (`formatBytes`, `intToIp`, `densityBucket`, `parseTotalCores`). Run `gradlew testDebugUnitTest`. | Yes, when helpers change |
+| `android/app/src/test/java/com/ni6hant/systeminfo/SystemInfoHelpersTest.kt` | JVM unit tests (19) for all pure helpers in §6. Run `gradlew testDebugUnitTest`. | Yes, when helpers change |
 | `android/app/src/main/AndroidManifest.xml` | Permissions + the single launcher activity. Platform theme only. | Carefully (§7, §8) |
 | `android/app/build.gradle.kts` | App module: versions, signing, minify. **Version source of truth** (`versionCode`/`versionName` in `defaultConfig`). | Yes |
 | `android/build.gradle.kts`, `android/settings.gradle.kts` | Plugin versions (AGP `8.11.1`, Kotlin `2.2.20`), repositories. | Rarely |
@@ -173,7 +173,7 @@ when the location-permission result arrives.
    `totalCores`, `governor`, `maxFrequency`, `minFrequency`, `hardware`,
    `features`, `modelName`, `kernelArchitecture`, `bogoMips` — same keys,
    sources, and formatting as the Flutter-era Kotlin
-   code (see ARCHITECTURE.md §7). Per-field failures degrade to
+   code (see ARCHITECTURE.md §5.5). Per-field failures degrade to
    `"Unavailable"` (SELinux blocks many `/proc`/`/sys` paths on modern
    Android — that is normal, not a bug).
 8. **Play-policy guardrails for new data.** Expansion fields must come from
@@ -245,7 +245,7 @@ update ARCHITECTURE.md's permission table. Remember §1: docs in same change.
    **Never commit the file or the keystore.** Release uses minify + resource
    shrink with `proguard-rules.pro` (present in-repo since the rewrite).
 7. **Test coverage is helper-only.** JVM unit tests cover the pure helpers
-   (`formatBytes`, `intToIp`, `densityBucket`, `parseTotalCores`); the
+   (every pure helper in §6); the
    Flutter smoke test was deleted with Flutter and there are no instrumented
    tests. Verification = `testDebugUnitTest` + Gradle builds + on-device
    runs. Emulators differ (physical-device heuristic, Wi-Fi,
@@ -332,3 +332,8 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   RSSI; CPU model name, kernel architecture, BogoMIPS, per-core max
   frequencies; new Sensors (count + full list) and Camera (count + per-camera
   facing/MP/focal/flash) sections. 19 JVM unit tests. Release APK ~0.20 MB.
+- **2026-12-19 — Docs audit after the on-device expansion.** Corrected
+  stale counts and references across all three MDs (88 fields / 7 sections,
+  10 refreshable Wi-Fi rows, per-section field counts in ARCHITECTURE §5,
+  CPU contract cross-reference now §5.5, test-helper inventory, network
+  validation status). No code change in this entry.
