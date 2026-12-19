@@ -25,6 +25,8 @@ updated and cross-checked against the code:
 2. `docs/ARCHITECTURE.md` — field inventory, data sources, build config.
 3. `README.md` — product-facing behavior, permissions, build instructions,
    known issues.
+4. `CHANGELOG.md` — on every release/version bump: dated entry with
+   Added/Changed/Fixed/Removed, artifact hashes, and upgrade notes.
 
 Small copy/typo fixes to docs themselves, and comment-only code tweaks, are
 exempt. When in doubt, update the docs — stale docs are a bug here.
@@ -81,7 +83,7 @@ security patch date, …) simply and offline. Full story in [README.md](README.m
 | `android/app/proguard-rules.pro` | Release rules file (intentionally near-empty; no reflection/JNI in app). | Rarely |
 | `android/app/src/main/res/mipmap-*`, `res/values/colors.xml` | Launcher icons (adaptive icon: foreground PNGs + `#000000` background). **No generator config anymore** — regenerate via Android Studio's Image Asset tool if the icon changes. | Rarely |
 | `assets/app_icon.png` | Source artwork the mipmaps were generated from. Not bundled in the APK. | Rarely |
-| `AGENTS.md`, `docs/ARCHITECTURE.md`, `README.md` | The docs. Update with every major change (§1). | Yes |
+| `AGENTS.md`, `docs/ARCHITECTURE.md`, `README.md`, `CHANGELOG.md` | The docs. Update with every major change (§1); changelog on every release. | Yes |
 | `android/key.properties`, `*.jks`, `android/local.properties`, `**/build/`, `.gradle/`, `.kotlin/` | Signing secrets / local config / build output. Git-ignored. **Never commit, never print secrets.** (`key.properties` keys: `keyAlias`, `keyPassword`, `storeFile`, `storePassword`.) | No |
 
 Removed in the rewrite (do not resurrect without a product decision):
@@ -153,10 +155,13 @@ when the location-permission result arrives.
    updates. Kotlin package is `com.ni6hant.systeminfo` and the source now
    lives in the matching folder `java/com/ni6hant/systeminfo/` (the old
    Flutter-era folder/package mismatch is gone).
-2. **Versioning lives in `android/app/build.gradle.kts`**: `versionName`
-   `1.0.0`, `versionCode` `13` (carried over from Flutter `1.0.0+13`).
-   **The next Play upload must use versionCode 14+** (13 is already consumed
-   by the Flutter release). Bump both fields there; nowhere else.
+2. **Versioning lives in `android/app/build.gradle.kts`**: currently
+   `versionName` `2.0.0`, `versionCode` `14` (first native Play release;
+   Flutter releases consumed ≤ 13). **Every later Play upload must exceed
+   14.** Bump both fields there; nowhere else. Signed artifacts for upload
+   are built with `assembleRelease bundleRelease` and copied to the
+   git-ignored `release/v<version>/` folder (hashes recorded in
+   CHANGELOG.md).
 3. **SDK pins:** `compileSdk`/`targetSdk` **36**, `minSdk` **24** (now pinned
    in-repo; was `flutter.minSdkVersion`), Java/Kotlin target **17**. `minSdk`
    24 is what the simple code assumes (e.g. `ConnectivityManager.activeNetwork`,
@@ -317,7 +322,7 @@ cd android
 Or open the `android/` folder in Android Studio and run the `app` configuration.
 
 - Version source of truth: `versionCode`/`versionName` in
-  `android/app/build.gradle.kts` (§7.2 — next Play versionCode must be ≥ 14).
+  `android/app/build.gradle.kts` (§7.2 — currently 2.0.0/14, next upload > 14).
 - Distribution: [Play Store](https://play.google.com/store/apps/details?id=com.ni6hant.systeminfo)
   and [GitHub Releases](https://github.com/ni6hant/android-system-info-open-source-ad-free/releases)
   (repo: `github.com/ni6hant/android-system-info-open-source-ad-free`).
@@ -328,7 +333,7 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
 - [ ] New/changed fields render on a **real Android device**, incl. Network grant **and** deny flows, Wi-Fi vs non-Wi-Fi
 - [ ] No new dependencies/permissions without justification + docs (§1, §3, §7)
 - [ ] Secrets untouched and uncommitted (`key.properties`, keystores); package id and version contract (§7) intact
-- [ ] **`AGENTS.md` + `docs/ARCHITECTURE.md` + `README.md` updated in the same change**, including a §12 log entry for major updates
+- [ ] **`AGENTS.md` + `docs/ARCHITECTURE.md` + `README.md` updated in the same change**, including a §12 log entry for major updates (+ `CHANGELOG.md` on releases)
 
 ## 12. Major-update log
 
@@ -436,3 +441,9 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   0 at the configured 15 s run time, `!` dialog, `i` raw-name toggle. (One
   crash found on open and fixed: single-colour `GradientDrawable` needs
   ≥2 colours.)
+- **2026-12-19 — Release 2.0.0 (versionCode 14).** First native Play
+  release: bumped `versionName`/`versionCode` in `build.gradle.kts`, built
+  signed APK + AAB (`assembleRelease bundleRelease`, signature/hash
+  verification recorded in CHANGELOG.md), copied artifacts to the
+  git-ignored `release/v2.0.0/` folder. Added `CHANGELOG.md` (2.0.0 +
+  historical 1.0.0 entries) to the docs rule (§1 item 4).

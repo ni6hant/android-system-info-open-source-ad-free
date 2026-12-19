@@ -129,7 +129,7 @@ Notes:
   **not** in this repo. If it's absent, release builds are simply unsigned;
   debug builds always work. See `AGENTS.md` for the expected keys.
 - App version lives in `android/app/build.gradle.kts`
-  (`versionName "1.0.0"`, `versionCode 13`).
+  (`versionName "2.0.0"`, `versionCode 14`).
 
 ## Known issues
 
@@ -160,3 +160,5 @@ Notes:
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — field-by-field
   inventory of everything shown, where each value comes from (framework API
   or kernel file), permissions, and build configuration.
+- **[CHANGELOG.md](CHANGELOG.md)** — release-by-release changes, including
+  the current 2.0.0 release artifacts and Play Store upgrade notes.

@@ -402,7 +402,7 @@ sticky battery intent, `/proc`+`/sys` file reads.
 | namespace / applicationId | `com.ni6hant.systeminfo` (unchanged from Flutter era = Play id) |
 | compileSdk / targetSdk / minSdk | 36 / 36 / **24** (pinned; was `flutter.minSdkVersion`) |
 | Java / Kotlin target | 17 |
-| Version | `versionName "1.0.0"`, `versionCode 13` in `app/build.gradle.kts` (from Flutter `1.0.0+13`; **next Play upload must be ≥ 14**) |
+| Version | `versionName "2.0.0"`, `versionCode 14` in `app/build.gradle.kts` (first native Play release; Flutter consumed ≤ 13, **next upload must exceed 14**). Signed APK+AAB built via `assembleRelease bundleRelease`; see CHANGELOG.md for artifact hashes |
 | Release | minify + shrinkResources, `proguard-android-optimize.txt` + `app/proguard-rules.pro` (near-empty, in-repo since rewrite) |
 | Signing | Optional: `android/key.properties` (`keyAlias`/`keyPassword`/`storeFile`/`storePassword`, git-ignored) at repo `android/` root. Present → release signed; absent → release unsigned, debug unaffected |
 | Theme / icons | `@android:style/Theme.Material`; adaptive launcher icon (mipmap foregrounds + `@color/ic_launcher_background` `#000000` in `res/values/colors.xml`). No layout/style XML files. Source artwork: `assets/app_icon.png` (not packaged) |
@@ -428,6 +428,6 @@ debug APK ~1.06 MB, signed release APK ~0.22 MB (R8 minify).
 | CPU data path | MethodChannel `com.ni6hant.systeminfo/cpu` → Kotlin | Internal `getCpuInfo()` function, same sources/formatting |
 | Network Play-Store bug | Debug Error card + `_networkError` mitigation | Removed with rewrite; native path device-validated on Android 16 (grant + deny flows, subnet via prefix fallback) but values remain device/version-dependent (§5.4, AGENTS.md §9.1) |
 | Permissions | + `CHANGE_NETWORK_STATE`, `READ_PHONE_STATE`, telephony feature, `PROCESS_TEXT` queries, install-packages strip | Fine/coarse location, network/wifi state, `INTERNET` only |
-| Versioning | `pubspec.yaml` `1.0.0+13` → Flutter versionCode/Name | `app/build.gradle.kts` `1.0.0`/`13` (next upload ≥14) |
+| Versioning | `pubspec.yaml` `1.0.0+13` → Flutter versionCode/Name | `app/build.gradle.kts` `2.0.0`/`14` (first native Play release; next upload > 14) |
 | minSdk | `flutter.minSdkVersion` (unpinned) | 24 pinned |
 | Platforms | `ios/web/linux/macos/windows` templates present | Android only — folders deleted |

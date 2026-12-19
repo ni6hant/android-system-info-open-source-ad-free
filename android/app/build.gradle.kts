@@ -25,9 +25,10 @@ android {
         minSdk = 24
         targetSdk = 36
         // Version source of truth (was pubspec.yaml in the Flutter era).
-        // Keep versionCode monotonic for Play Store uploads: next upload = 14.
-        versionCode = 13
-        versionName = "1.0.0"
+        // Keep versionCode monotonic for Play Store uploads: 14 is the first
+        // native (post-Flutter) release; every later upload must exceed it.
+        versionCode = 14
+        versionName = "2.0.0"
     }
 
     signingConfigs {

@@ -23,6 +23,9 @@ captures/
 local.properties
 android/local.properties
 
+# Local release artifacts (signed APK/AAB copies for Play Console upload)
+release/
+
 # Signing secrets — never commit
 android/key.properties
 *.jks
