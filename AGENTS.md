@@ -407,3 +407,10 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
 - **2026-12-19 — Battery warning on keep-running.** The Settings dialog
   shows a warning under the keep-running checkbox, and turning it on
   requires confirming a battery-usage warning dialog before saving.
+- **2026-12-19 — Permission-grant close bug + label/value styling.**
+  Granting a runtime permission closed the app: `onUserLeaveHint` fired for
+  the system permission dialog and finished the Activity. Fixed with a
+  `permissionRequestInFlight` guard (set before every `requestPermissions`,
+  cleared in the result), plus exception-isolated Wi-Fi/dynamic refreshes.
+  Field labels are now bold+green vs plain values (`formatLabelValue`),
+  applied in `addField` and every dynamic setter.

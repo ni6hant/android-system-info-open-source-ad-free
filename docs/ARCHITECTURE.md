@@ -75,6 +75,7 @@ the action bar (device-verified on Android 16).
 | `netmaskFromPrefix(Int)` / `broadcastFromIpv4(String,Int)` | CIDR prefix → dotted netmask / broadcast address; invalid → `Unavailable`. Internal, unit-tested. |
 | `formatRefreshRate(Float)` / `formatRefreshRates(FloatArray)` | `120.00001f` → `120 Hz` (0.1 Hz precision, deduped/sorted). Internal, unit-tested. |
 | `cameraFacingLabel(Int)` / `sensorTypeLabel(Int)` | Lens-facing / sensor-type ints → labels (`type N` fallback). Internal, unit-tested. |
+| `formatLabelValue(label, value)` | Field text with bold green label + plain value (all `addField`/setter paths). |
 | `themeResFor(pref, night)` | Settings theme pref + night-mode → platform theme resource. Internal, unit-tested. |
 | `escapeXml(s, attr)` / `csvCell(s)` | Export escaping (XML text/attrs, CSV quoting). Internal, unit-tested. |
 | `saveBytesToDownloads(...)` | Writes export bytes to Downloads/SystemInfoExports (MediaStore API 29+; app-specific dir below). |
@@ -90,6 +91,9 @@ the action bar (device-verified on Android 16).
    fine location **or** (API 33+) nearby-Wi-Fi — see `wifiAccessGranted()`.
    On API 33+ the system shows the location and nearby-devices dialogs
    sequentially (observed on device); either grant refreshes the rows.
+   `permissionRequestInFlight` guards `onUserLeaveHint` while a system
+   permission dialog is up — without it, granting finished the Activity
+   (device-reported bug, fixed).
 3. `onRequestPermissionsResult(1)` → `refreshWifiFields()` again:
    - still denied → rows stay `Location permission denied`;
    - granted but `WifiManager.connectionInfo` is null, SSID empty, or

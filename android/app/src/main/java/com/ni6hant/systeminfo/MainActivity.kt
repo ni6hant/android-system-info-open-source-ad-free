@@ -37,6 +37,10 @@ import android.os.Looper
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.provider.Settings
 import android.telephony.CellInfo
 import android.telephony.CellInfoCdma
@@ -152,6 +156,10 @@ class MainActivity : Activity() {
     // onUserLeaveHint does not finish MainActivity behind it.
     private var suppressLeaveFinish = false
 
+    // True while a system permission dialog is showing: onUserLeaveHint fires
+    // for it and must not finish the app (bug: granting closed the app).
+    private var permissionRequestInFlight = false
+
     // Wi-Fi detail views awaiting a location-permission decision,
     // keyed ssid/bssid/ipv4/ipv6/gateway/subnet/broadcast.
     private val wifiFields = mutableMapOf<String, Pair<String, TextView>>()
@@ -238,6 +246,7 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 33) {
                 permissions += Manifest.permission.NEARBY_WIFI_DEVICES
             }
+            permissionRequestInFlight = true
             requestPermissions(permissions.toTypedArray(), REQUEST_LOCATION)
         }
     }
@@ -248,6 +257,7 @@ class MainActivity : Activity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        permissionRequestInFlight = false
         when (requestCode) {
             REQUEST_LOCATION -> refreshWifiFields()
             REQUEST_PHONE -> refreshCellularFields()
@@ -448,12 +458,15 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------
 
     private fun refreshDynamicValues() {
-        refreshBatteryFields()
-        refreshConnectionType()
-        refreshWifiFields()
-        refreshCellularFields()
-        refreshSummaryDynamic()
-        uptimeView?.text = "Uptime: ${formatUptime(SystemClock.uptimeMillis())}"
+        // Each refresh is isolated: one failing source must not crash the tick.
+        runCatching { refreshBatteryFields() }
+        runCatching { refreshConnectionType() }
+        runCatching { refreshWifiFields() }
+        runCatching { refreshCellularFields() }
+        runCatching { refreshSummaryDynamic() }
+        runCatching {
+            uptimeView?.text = formatLabelValue("Uptime", formatUptime(SystemClock.uptimeMillis()))
+        }
     }
 
     private fun refreshConnectionType() {
@@ -468,8 +481,10 @@ class MainActivity : Activity() {
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) transports += "bluetooth"
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transports += "vpn"
         }
-        view.text = "Connection Type: " +
+        view.text = formatLabelValue(
+            "Connection Type",
             if (caps == null) "none" else transports.joinToString(", ").ifEmpty { "unknown" }
+        )
     }
 
     private fun refreshSummaryDynamic() {
@@ -612,7 +627,7 @@ class MainActivity : Activity() {
             lines += "" to false
             lines += title to true
             for ((label, value) in exportFields(body)) {
-                lines += "$label: $value".split("\n").map { it to false }
+                lines += formatLabelValue(label, value).split("\n").map { it to false }
             }
         }
 
@@ -653,9 +668,23 @@ class MainActivity : Activity() {
         return out.toByteArray()
     }
 
+    /** "Label: value" with the label bold+green and the value in default colour. */
+    private fun formatLabelValue(label: String, value: String): SpannableStringBuilder {
+        val sb = SpannableStringBuilder()
+        val labelPart = "$label: "
+        sb.append(labelPart)
+        sb.setSpan(StyleSpan(Typeface.BOLD), 0, labelPart.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(
+            ForegroundColorSpan(Color.rgb(129, 199, 132)),
+            0, labelPart.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        sb.append(value)
+        return sb
+    }
+
     private fun addField(container: LinearLayout, label: String, value: String): TextView {
         val view = TextView(this).apply {
-            text = "$label: $value"
+            text = formatLabelValue(label, value)
             textSize = 14f
             setPadding(0, 0, 0, dp(6))
             setTextIsSelectable(true)
@@ -670,7 +699,7 @@ class MainActivity : Activity() {
     }
 
     private fun setWifiField(key: String, value: String) {
-        wifiFields[key]?.let { (label, view) -> view.text = "$label: $value" }
+        wifiFields[key]?.let { (label, view) -> view.text = formatLabelValue(label, value) }
     }
 
     private fun setAllWifiFields(value: String) {
@@ -690,7 +719,7 @@ class MainActivity : Activity() {
     }
 
     private fun setSummaryField(key: String, value: String) {
-        summaryViews[key]?.let { (label, view) -> view.text = "$label: $value" }
+        summaryViews[key]?.let { (label, view) -> view.text = formatLabelValue(label, value) }
     }
 
     private fun addSummarySection(container: LinearLayout) {
@@ -816,7 +845,7 @@ class MainActivity : Activity() {
     private fun updateCapacityBar(bar: CapacityBar?, used: Long, total: Long) {
         if (bar == null) return
         if (total <= 0) {
-            bar.valueView.text = "${bar.label}: Unavailable"
+            bar.valueView.text = formatLabelValue(bar.label, "Unavailable")
             (bar.fill.layoutParams as LinearLayout.LayoutParams).weight = 0f
             (bar.spacer.layoutParams as LinearLayout.LayoutParams).weight = 1f
             bar.fill.requestLayout()
@@ -824,9 +853,11 @@ class MainActivity : Activity() {
         }
         val usedClamped = used.coerceIn(0, total)
         val pct = capacityPercent(usedClamped, total)
-        bar.valueView.text =
-            "${bar.label}: ${formatBytes(usedClamped)} used of ${formatBytes(total)} " +
+        bar.valueView.text = formatLabelValue(
+            bar.label,
+            "${formatBytes(usedClamped)} used of ${formatBytes(total)} " +
                 "($pct% used · ${formatBytes(total - usedClamped)} free)"
+        )
         val fraction = usedClamped.toFloat() / total.toFloat()
         (bar.fill.layoutParams as LinearLayout.LayoutParams).weight = fraction
         (bar.spacer.layoutParams as LinearLayout.LayoutParams).weight = (1f - fraction).coerceAtLeast(0f)
@@ -972,9 +1003,15 @@ class MainActivity : Activity() {
                 featuresView.setOnClickListener {
                     expanded = !expanded
                     featuresView.text = if (expanded) {
-                        "System Features: ${features!!.size} items — tap to hide\n$fullText"
+                        formatLabelValue(
+                            "System Features",
+                            "${features!!.size} items — tap to hide\n$fullText"
+                        )
                     } else {
-                        "System Features: ${features!!.size} items — tap to show"
+                        formatLabelValue(
+                            "System Features",
+                            "${features!!.size} items — tap to show"
+                        )
                     }
                 }
             }
@@ -1107,7 +1144,7 @@ class MainActivity : Activity() {
     }
 
     private fun setBatteryField(key: String, value: String) {
-        batteryViews[key]?.let { (label, view) -> view.text = "$label: $value" }
+        batteryViews[key]?.let { (label, view) -> view.text = formatLabelValue(label, value) }
     }
 
     private fun refreshBatteryFields() {
@@ -1193,7 +1230,7 @@ class MainActivity : Activity() {
     }
 
     private fun setCellularField(key: String, value: String) {
-        cellularFields[key]?.let { (label, view) -> view.text = "$label: $value" }
+        cellularFields[key]?.let { (label, view) -> view.text = formatLabelValue(label, value) }
     }
 
     private fun addCellularSection(container: LinearLayout) {
@@ -1229,6 +1266,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(6))
             isClickable = true
             setOnClickListener {
+                permissionRequestInFlight = true
                 requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), REQUEST_PHONE)
             }
         }
@@ -1325,8 +1363,19 @@ class MainActivity : Activity() {
         }
     }
 
-    @Suppress("DEPRECATION") // WifiManager connection/DHCP accessors (no lighter public API)
     private fun refreshWifiFields() {
+        try {
+            refreshWifiFieldsInner()
+        } catch (e: Exception) {
+            try {
+                setAllWifiFields("Unavailable")
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION") // WifiManager connection/DHCP accessors (no lighter public API)
+    private fun refreshWifiFieldsInner() {
         if (!wifiAccessGranted()) {
             setAllWifiFields("Location permission denied")
             return
@@ -1579,7 +1628,7 @@ class MainActivity : Activity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (!suppressLeaveFinish && !keepRunningInBackground) {
+        if (!suppressLeaveFinish && !permissionRequestInFlight && !keepRunningInBackground) {
             stopAllSensorData()
             finish()
         }
