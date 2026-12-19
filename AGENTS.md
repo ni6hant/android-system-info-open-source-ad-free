@@ -36,7 +36,8 @@ Android** app (Kotlin, framework Views only) that displays detailed
 hardware/OS information about the device it runs on: device/build
 identifiers, display metrics, battery, network/Wi-Fi details, and
 CPU/kernel info, sensor and camera inventories — 100 labelled values in
-one scrollable screen (Summary box + 8 collapsible sections).
+one scrollable screen (Summary box + 8 collapsible sections, plus live
+sensor rows in the Sensor Data section).
 
 It exists because the author reviews devices (e.g. projectors) and found
 manufacturers sometimes lie about specifications; the app shows the *actual*
@@ -357,3 +358,10 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   optional `READ_PHONE_STATE` grant button (device-verified: Dual SIM,
   2 active/Ready, operator, GSM/EDGE). §7.8 guardrail amended accordingly —
   publisher must file the Play Sensitive permissions declaration.
+- **2026-12-19 — Live Sensor Data + close-on-leave.** New Sensor Data
+  section: per-sensor Start/Stop (off by default, ~5 Hz values, auto-off
+  after 5 minutes, failure toast e.g. wakeup pedometer). Leaving the app
+  (Back/Home) stops all sensors and finishes the Activity unless the
+  keep-running-in-background setting is on (Settings lands next; the
+  preference and lifecycle hooks are already wired). Device-verified:
+  accelerometer streaming + Stop, Back → launcher.

@@ -8,9 +8,12 @@ import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -23,6 +26,8 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
@@ -88,12 +93,32 @@ class MainActivity : Activity() {
     private val cellularFields = mutableMapOf<String, Pair<String, TextView>>()
     private var phoneGrantButton: TextView? = null
 
+    // Settings (theme / keep-running / refresh interval), see showSettings().
+    private lateinit var prefs: SharedPreferences
+    private var keepRunningInBackground = false
+
+    // Live sensor rows (Sensor Data section, all off by default).
+    private class SensorRow(val sensor: Sensor, val valueView: TextView, val button: TextView) {
+        var listening = false
+        var listener: SensorEventListener? = null
+        var stopRunnable: Runnable? = null
+    }
+
+    private val sensorRows = mutableListOf<SensorRow>()
+    private val sensorHandler = Handler(Looper.getMainLooper())
+
+    // Set while launching a sibling Activity (Installed Apps) so that
+    // onUserLeaveHint does not finish MainActivity behind it.
+    private var suppressLeaveFinish = false
+
     // Wi-Fi detail views awaiting a location-permission decision,
     // keyed ssid/bssid/ipv4/ipv6/gateway/subnet/broadcast.
     private val wifiFields = mutableMapOf<String, Pair<String, TextView>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        keepRunningInBackground = prefs.getBoolean("keep_running", false)
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -134,6 +159,7 @@ class MainActivity : Activity() {
         addCellularSection(container)
         addCpuSection(container)
         addSensorsSection(container)
+        addSensorDataSection(container)
         addCameraSection(container)
 
         // Android gates Wi-Fi SSID/BSSID behind location permission (or,
@@ -982,6 +1008,122 @@ class MainActivity : Activity() {
     // and reading characteristics needs no CAMERA permission (only opening
     // a camera does); each camera degrades to Unavailable on failure.
     // ------------------------------------------------------------------
+
+    // ------------------------------------------------------------------
+    // Sensor Data — live values, per-sensor Start/Stop (off by default).
+    // Started sensors update at ~5 Hz and auto-stop after 5 minutes.
+    // Leaving the app (unless "keep running" is on in Settings) stops
+    // everything and finishes the Activity.
+    // ------------------------------------------------------------------
+
+    private fun sensorRowLabel(sensor: Sensor): String =
+        "${sensor.name.trim()} (${sensor.vendor.trim()})"
+
+    private fun addSensorDataSection(container: LinearLayout) {
+        val body = addSection(container, "Sensor Data")
+        addField(
+            body, "Live Sensors",
+            "All off — tap Start on a sensor to test it live for 5 minutes (auto-off)"
+        )
+        val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        for (sensor in sm.getSensorList(Sensor.TYPE_ALL)) {
+            val label = sensorRowLabel(sensor)
+            val valueView = TextView(this).apply {
+                text = "$label: Off"
+                textSize = 14f
+                setTextIsSelectable(true)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val button = TextView(this).apply {
+                text = "Start"
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(129, 199, 132))
+                setPadding(dp(12), dp(4), dp(12), dp(4))
+                isClickable = true
+                tag = "btn"
+            }
+            val row = SensorRow(sensor, valueView, button)
+            button.setOnClickListener { toggleSensor(row) }
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 0, 0, dp(6))
+                addView(valueView)
+                addView(button)
+            }
+            body.addView(rowLayout)
+            sensorRows += row
+        }
+    }
+
+    private fun toggleSensor(row: SensorRow) {
+        if (row.listening) stopSensor(row) else startSensor(row)
+    }
+
+    private fun startSensor(row: SensorRow) {
+        val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val values = event.values.joinToString(", ") {
+                    String.format(Locale.US, "%.3f", it.toDouble())
+                }
+                row.valueView.text = "${sensorRowLabel(row.sensor)}: $values"
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        row.listener = listener
+        val ok = sm.registerListener(listener, row.sensor, 200_000) // ~5 Hz updates
+        if (!ok) {
+            row.listener = null
+            Toast.makeText(this, "Could not start ${row.sensor.name.trim()}", Toast.LENGTH_SHORT).show()
+            return
+        }
+        row.listening = true
+        row.button.text = "Stop"
+        val stop = Runnable { stopSensor(row) }
+        row.stopRunnable = stop
+        sensorHandler.postDelayed(stop, 5 * 60 * 1000L) // auto-off after 5 minutes
+    }
+
+    private fun stopSensor(row: SensorRow) {
+        row.stopRunnable?.let { sensorHandler.removeCallbacks(it) }
+        row.stopRunnable = null
+        row.listener?.let {
+            (getSystemService(Context.SENSOR_SERVICE) as SensorManager).unregisterListener(it, row.sensor)
+        }
+        row.listener = null
+        row.listening = false
+        row.button.text = "Start"
+        row.valueView.text = "${sensorRowLabel(row.sensor)}: Off"
+    }
+
+    private fun stopAllSensorData() {
+        sensorRows.filter { it.listening }.forEach { stopSensor(it) }
+    }
+
+    override fun onBackPressed() {
+        if (keepRunningInBackground) {
+            moveTaskToBack(true)
+        } else {
+            stopAllSensorData()
+            finish()
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!suppressLeaveFinish && !keepRunningInBackground) {
+            stopAllSensorData()
+            finish()
+        }
+    }
+
+    override fun onDestroy() {
+        stopAllSensorData()
+        sensorHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
 
     private fun addCameraSection(container: LinearLayout) {
         val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager

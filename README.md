@@ -3,7 +3,7 @@
 **Open-source, ad-free, no payments, and completely offline.**
 
 System Info shows the real specifications of the Android device you are
-holding — 100 values in one simple screen. No ads, no
+holding — 100 values plus live sensor readings in one simple screen. No ads, no
 paywalls, no nagging popups, no privacy-invasive permissions, no account,
 no tracking. Just open it and know your device.
 
@@ -57,6 +57,7 @@ section has a **Copy** button:
 | **CPU** | Available vs total cores, min/max frequency (overall and per-core), CPU governor, hardware platform, supported CPU features, kernel architecture, BogoMIPS — read directly from the Linux kernel (`/proc`, `/sys`). Some of these are blocked by Android on many devices and will show *Unavailable* |
 | **Sensors** | How many sensors the device has, and every one of them by name, vendor and type (accelerometer, gyroscope, light, proximity, pedometer…) |
 | **Camera** | How many cameras, and for each: facing (back/front), megapixels, focal length, flash availability |
+| **Sensor Data (live)** | Optional per-sensor **Start** buttons (off by default) that stream live readings for that sensor — accelerometer, gyroscope, proximity, light and every other sensor — and switch off automatically after 5 minutes. Leaving the app closes it completely (unless you turn on *keep running in background* in Settings) |
 
 Values are long-press selectable, so you can copy specs straight out of the app.
 

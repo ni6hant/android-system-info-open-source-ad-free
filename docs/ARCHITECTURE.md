@@ -26,6 +26,7 @@ MainActivity : Activity   (manifest theme @android:style/Theme.Material, label "
         ├── TextView "Cellular" + 12 field rows     (10 phone-gated, §5.8)
         ├── TextView "CPU"     + 11 field rows
         ├── TextView "Sensors" + 2 field rows       (count + full list)
+        ├── "Sensor Data" rows (live, device-dependent count)
         └── TextView "Camera"  + 2 field rows       (count + per-camera lines)
 ```
 
@@ -266,6 +267,23 @@ have no public API; the serving cell is the most specific public signal.
 **Publisher note:** Play requires a Sensitive permissions declaration for
 `READ_PHONE_STATE` in Play Console. Summary-box SIM/Cellular-Tech fields are
 best-effort reads of the same APIs (launch snapshot).
+
+### 5.9 Sensor Data (live) — `SensorManager` events
+
+One row per sensor: label+value `TextView` (weighted) + **Start/Stop** button
+(tagged `btn`, excluded from copy/export traversal). All rows start `Off`.
+Start registers a per-row `SensorEventListener` at 200 ms sampling (~5 Hz),
+sets the button to Stop, and schedules auto-stop after **5 minutes**
+(`Handler.postDelayed`); Stop unregisters, cancels the timer, resets the row
+to `Off`. Registration failure (e.g. some wakeup pedometers) → toast, row
+stays Off. Values formatted `%.3f` joined with `, `.
+
+**Lifecycle:** `onBackPressed` finishes the Activity (stopping all sensors)
+unless the keep-running-in-background setting is on, in which case it calls
+`moveTaskToBack(true)` and sensors keep reporting in the background.
+`onUserLeaveHint` likewise finishes when leaving via Home/recents (unless
+keep-running, or launching a sibling Activity — `suppressLeaveFinish`).
+`onDestroy` always stops sensors and cancels pending callbacks.
 
 ## 6. Permissions & privacy
 
