@@ -1,0 +1,67 @@
+// ===========================================================================
+// Reusable release-signing init script for any Android app project.
+//
+// Use it automatically with built_version.bat, or by hand:
+//   gradlew --init-script signing.init.gradle assembleRelease bundleRelease
+//
+// Signing material is read from keystore.properties. It is looked up in this
+// order:
+//   1. -Pbihari.keystoreProperties=<absolute path>
+//   2. BIHARI_KEYSTORE_PROPERTIES environment variable
+//   3. DEFAULT_KEYSTORE_DIR below
+//
+// keystore.properties:
+//   storePassword=...
+//   keyPassword=...
+//   keyAlias=...
+//   storeFile=keystore.jks   (relative to the properties file, or absolute)
+//
+// If a project already signs its release build, this script overrides it with
+// the keystore above. Projects without an Android application plugin are left
+// untouched.
+// ===========================================================================
+import java.util.Properties
+
+def DEFAULT_KEYSTORE_DIR = 'D:/@Projects/@AndroidApps/@KeyStore/for_making_apps'
+
+def requestedPath = gradle.startParameter.projectProperties['bihari.keystoreProperties']
+        ?: System.getenv('BIHARI_KEYSTORE_PROPERTIES')
+def propertiesFile = requestedPath
+        ? new File(requestedPath)
+        : new File(DEFAULT_KEYSTORE_DIR, 'keystore.properties')
+
+def keystoreProps = new Properties()
+if (propertiesFile.isFile()) {
+    propertiesFile.withInputStream { keystoreProps.load(it) }
+}
+
+def resolveSigningPath = { String value ->
+    def file = new File(value)
+    return file.isAbsolute() ? file : new File(propertiesFile.parentFile, value)
+}
+
+allprojects { project ->
+    project.plugins.withId('com.android.application') {
+        if (!propertiesFile.isFile()) {
+            project.logger.warn("Bihari signing: ${propertiesFile} not found, release stays unsigned.")
+            return
+        }
+        def android = project.extensions.findByName('android')
+        if (android == null) return
+        def missing = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword']
+                .findAll { !keystoreProps.getProperty(it) }
+        if (!missing.isEmpty()) {
+            throw new GradleException(
+                "Bihari signing: ${propertiesFile} is missing required keys ${missing} " +
+                "(expected storeFile, storePassword, keyAlias, keyPassword).")
+        }
+        def release = android.signingConfigs.findByName('release')
+                ?: android.signingConfigs.create('release')
+        release.storeFile = resolveSigningPath(keystoreProps.getProperty('storeFile'))
+        release.storePassword = keystoreProps.getProperty('storePassword')
+        release.keyAlias = keystoreProps.getProperty('keyAlias')
+        release.keyPassword = keystoreProps.getProperty('keyPassword')
+        android.buildTypes.getByName('release').signingConfig = release
+        project.logger.lifecycle("Bihari signing: release build signed from ${propertiesFile}")
+    }
+}

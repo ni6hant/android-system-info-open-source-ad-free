@@ -77,7 +77,8 @@ security patch date, …) simply and offline. Full story in [README.md](README.m
 | `android/app/src/main/java/com/ni6hant/systeminfo/AppsActivity.kt` | Installed-apps browser: search + sorted list (system first) + per-app APK backup to Downloads. | Yes, apps-list work only |
 | `android/app/src/main/res/values/themes.xml`, `res/drawable/ic_expand_all.xml`, `ic_collapse_all.xml` | Black (AMOLED) + Sepia themes; top-bar expand/collapse vector icons. | Rarely |
 | `android/app/src/main/AndroidManifest.xml` | Permissions + the single launcher activity. Platform theme only. | Carefully (§7, §8) |
-| `android/app/build.gradle.kts` | App module: versions, signing, minify. **Version source of truth** (`versionCode`/`versionName` in `defaultConfig`). | Yes |
+| `android/app/build.gradle.kts` | App module: versions, minify (no signing by design). **Version source of truth** (`versionCode`/`versionName` in `defaultConfig`). | Yes |
+| `android/built_version.bat`, `android/signing.init.gradle` | Manual signed-release workflow: external `keystore.properties` injected via init script; outputs to `android/dist/` named from `rootProject.name` + version. | Rarely |
 | `android/build.gradle.kts`, `android/settings.gradle.kts` | Plugin versions (AGP `8.11.1`, Kotlin `2.2.20`), repositories. | Rarely |
 | `android/gradle/wrapper/`, `android/gradlew(.bat)` | Gradle `8.14` wrapper — **committed** (do not re-ignore. `android/.gitignore` was fixed for this in the rewrite). | No |
 | `android/app/proguard-rules.pro` | Release rules file (intentionally near-empty; no reflection/JNI in app). | Rarely |
@@ -159,7 +160,8 @@ when the location-permission result arrives.
    `versionName` `2.0.0`, `versionCode` `14` (first native Play release;
    Flutter releases consumed ≤ 13). **Every later Play upload must exceed
    14.** Bump both fields there; nowhere else. Signed artifacts for upload
-   are built with `assembleRelease bundleRelease` and copied to the
+   are built with `android/built_version.bat` (external signing via
+   `signing.init.gradle`) into `android/dist/`, then copied to the
    git-ignored `release/v<version>/` folder (hashes recorded in
    CHANGELOG.md).
 3. **SDK pins:** `compileSdk`/`targetSdk` **36**, `minSdk` **24** (now pinned
@@ -282,11 +284,15 @@ update ARCHITECTURE.md's permission table. Remember §1: docs in same change.
    misclassify; treat the field as indicative.
 5. **`Name` source changed** vs the plugin era: now the user-set device name
    (`Settings.Global.DEVICE_NAME`), not a Build field.
-6. **Release signing is optional now:** if `android/key.properties` is
-   absent, release builds are simply unsigned (fresh clones can build/debug);
-   if present, its four keys are cast unconditionally — keep them correct.
-   **Never commit the file or the keystore.** Release uses minify + resource
-   shrink with `proguard-rules.pro` (present in-repo since the rewrite).
+6. **Release signing is external:** `app/build.gradle.kts` configures no
+   signing — plain `assembleRelease`/`bundleRelease` are unsigned (fresh
+   clones build freely). Signed builds run `android/built_version.bat`,
+   whose `signing.init.gradle` injects an external `keystore.properties`
+   (arg/env `BIHARI_KEYSTORE_PROPERTIES`/default dir; `storeFile` relative
+   to that file) into the release signing config. **Never commit key
+   material.** Release uses minify + resource shrink with
+   `proguard-rules.pro`. (If a stray in-project signing block reappears it
+   collides with the init script's `release` config — duplicate-name error.)
 7. **Test coverage is helper-only.** JVM unit tests cover the pure helpers
    (every pure helper in §6); the
    Flutter smoke test was deleted with Flutter and there are no instrumented
@@ -315,7 +321,7 @@ Prereqs: JDK 17+ and Android SDK platform 36 (SDK location via
 cd android
 .\gradlew.bat testDebugUnitTest  # JVM tests for the pure helpers
 .\gradlew.bat assembleDebug      # debug APK → app\build\outputs\apk\debug\
-.\gradlew.bat assembleRelease    # release APK (signed only if key.properties exists)
+.\gradlew.bat assembleRelease    # release APK (unsigned; use built_version.bat for signed)
 .\gradlew.bat bundleRelease      # release AAB for Play Store
 ```
 
@@ -447,3 +453,16 @@ Or open the `android/` folder in Android Studio and run the `app` configuration.
   verification recorded in CHANGELOG.md), copied artifacts to the
   git-ignored `release/v2.0.0/` folder. Added `CHANGELOG.md` (2.0.0 +
   historical 1.0.0 entries) to the docs rule (§1 item 4).
+- **2026-12-22 — External signing workflow.** In-project signing removed
+  from `app/build.gradle.kts` (it collided with the init script's `release`
+  config and pointed at the deleted in-project keystore). Signed builds now
+  run `android/built_version.bat` + `signing.init.gradle` against an
+  external `keystore.properties`; plain release builds are unsigned by
+  design. Bat fixes: project name from `rootProject.name` (was producing
+  garbage `android-2.0.0.*` names from the `android/` folder); init script
+  validates required property keys. Device/build-verified: bat produces
+  signed `dist/system_info-2.0.0.apk/.aab` identical (hash + cert) to the
+  shipped 2.0.0 artifacts, and plain unsigned `assembleRelease` succeeds.
+  `signing.init.gradle` un-ignored in `.gitignore` so it can be committed;
+  `android/dist/` ignored. Local `android/key.properties` deleted (external
+  copy is the source now).

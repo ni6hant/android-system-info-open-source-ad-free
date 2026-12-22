@@ -404,7 +404,7 @@ sticky battery intent, `/proc`+`/sys` file reads.
 | Java / Kotlin target | 17 |
 | Version | `versionName "2.0.0"`, `versionCode 14` in `app/build.gradle.kts` (first native Play release; Flutter consumed ≤ 13, **next upload must exceed 14**). Signed APK+AAB built via `assembleRelease bundleRelease`; see CHANGELOG.md for artifact hashes |
 | Release | minify + shrinkResources, `proguard-android-optimize.txt` + `app/proguard-rules.pro` (near-empty, in-repo since rewrite) |
-| Signing | Optional: `android/key.properties` (`keyAlias`/`keyPassword`/`storeFile`/`storePassword`, git-ignored) at repo `android/` root. Present → release signed; absent → release unsigned, debug unaffected |
+| Signing | **External only:** no signing configured in `app/build.gradle.kts` (plain release = unsigned). Signed builds via `android/built_version.bat` + `android/signing.init.gradle`, which injects an external `keystore.properties` (`storeFile`/`storePassword`/`keyAlias`/`keyPassword`; path from arg, `BIHARI_KEYSTORE_PROPERTIES`, or the script's default dir) as the `release` signing config. No key material in the repo |
 | Theme / icons | `@android:style/Theme.Material`; adaptive launcher icon (mipmap foregrounds + `@color/ic_launcher_background` `#000000` in `res/values/colors.xml`). No layout/style XML files. Source artwork: `assets/app_icon.png` (not packaged) |
 | Outputs | `android/app/build/outputs/apk/{debug,release}/`, AAB under `outputs/bundle/release/` |
 

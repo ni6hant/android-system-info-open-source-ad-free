@@ -4,6 +4,26 @@ All notable changes to System Info are documented here. The format is based
 on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Signing moved fully out of the project: `app/build.gradle.kts` no longer
+  configures any signing (plain release builds are unsigned), and signed
+  APK/AAB builds run through `android/built_version.bat` +
+  `android/signing.init.gradle` with an external `keystore.properties`.
+  The signing certificate is unchanged (same release key as 2.0.0).
+  `android/signing.init.gradle` is committed (it contains no secrets);
+  `android/dist/` build outputs are git-ignored.
+
+### Fixed
+
+- Duplicate `release` signing-config error when the init script and an
+  in-project signing block were both present (the in-project block is gone).
+- `built_version.bat` project-name parsing producing `android-2.0.0.*` /
+  garbage output names when run from the `android/` folder — now derived
+  from `rootProject.name` (`system_info-2.0.0.apk/.aab` in `android/dist/`).
+
 ## [2.0.0] — 2026-12-19
 
 First **native Android** release. The Flutter implementation has been

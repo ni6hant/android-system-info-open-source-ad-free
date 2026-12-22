@@ -25,8 +25,10 @@ android/local.properties
 
 # Local release artifacts (signed APK/AAB copies for Play Console upload)
 release/
+android/dist/
 
-# Signing secrets — never commit
+# Signing secrets — never commit (signing material lives outside the repo;
+# android/signing.init.gradle itself contains no secrets and IS committed)
 android/key.properties
 *.jks
 *.keystore

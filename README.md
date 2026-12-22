@@ -125,9 +125,13 @@ Notes:
 
 - The entire app is one file:
   `android/app/src/main/java/com/ni6hant/systeminfo/MainActivity.kt`.
-- Release signing uses `android/key.properties`, which is (deliberately)
-  **not** in this repo. If it's absent, release builds are simply unsigned;
-  debug builds always work. See `AGENTS.md` for the expected keys.
+- Release signing is **external**: no key material lives in this repo and
+  plain `assembleRelease` builds are unsigned. To build signed artifacts,
+  run `android\built_version.bat` — it signs via `android\signing.init.gradle`
+  using a `keystore.properties` kept outside the repo (path argument,
+  `BIHARI_KEYSTORE_PROPERTIES` env var, or the script's default folder) and
+  copies `system_info-<version>.apk/.aab` to `android\dist\`. Debug builds
+  always work. See `AGENTS.md` §9.6/§10.
 - App version lives in `android/app/build.gradle.kts`
   (`versionName "2.0.0"`, `versionCode 14`).
 

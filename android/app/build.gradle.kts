@@ -1,15 +1,11 @@
 // App module build file — pure Android (no Flutter, no dependencies).
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.util.Properties
 
-// Release signing credentials live in android/key.properties (git-ignored,
-// never committed). If the file is absent the release build is unsigned,
-// so a fresh clone can still build and run debug builds.
-val keyPropertiesFile = rootProject.file("key.properties")
-val keyProperties = Properties()
-if (keyPropertiesFile.exists()) {
-    keyProperties.load(keyPropertiesFile.inputStream())
-}
+// Release signing is intentionally NOT configured here: no key material
+// lives in this project. Signed builds are produced externally via
+// built_version.bat + signing.init.gradle (signing material kept in a
+// keystore.properties outside the repo). Plain assembleRelease/bundleRelease
+// without the init script stays unsigned, so fresh clones build freely.
 
 plugins {
     id("com.android.application")
@@ -31,22 +27,8 @@ android {
         versionName = "2.0.0"
     }
 
-    signingConfigs {
-        if (keyPropertiesFile.exists()) {
-            create("release") {
-                keyAlias = keyProperties["keyAlias"] as String
-                keyPassword = keyProperties["keyPassword"] as String
-                storeFile = file(keyProperties["storeFile"] as String)
-                storePassword = keyProperties["storePassword"] as String
-            }
-        }
-    }
-
     buildTypes {
         release {
-            if (keyPropertiesFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
-            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
